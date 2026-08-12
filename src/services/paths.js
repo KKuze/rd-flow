@@ -39,6 +39,7 @@ export function specPaths(projectRoot, name) {
     requirements: path.join(root, 'requirements.md'),
     statusMd: path.join(root, 'status.md'),
     manifestYaml: path.join(root, 'manifest.yaml'),
+    validationReport: path.join(root, 'validation-report.md'),
     tla: {
       dir: path.join(root, 'tla'),
       model: path.join(root, 'tla', 'model.tla'),

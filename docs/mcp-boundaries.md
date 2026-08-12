@@ -28,7 +28,7 @@ service module already obeys these rules:
 | `dafny.verify`            | `services/dafny.runVerify`              | Same degradation pattern. |
 | `dafny.build`             | `services/dafny.runBuild`               | Target must be one of `cs|java|go|js|py|cpp|rs`. |
 | `implementation.scaffold` | `services/implementation.scaffold`      |  |
-| `artifact.validateLinks`  | (not yet — would walk `mapping.md`)     | TODO once `implement` is heavily used. |
+| `validate.run`            | `services/validate.runValidate`         | Walks `mapping.md`; returns findings and only advances when clean. |
 
 ## What stays out of MCP
 

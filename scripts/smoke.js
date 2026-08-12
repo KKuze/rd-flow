@@ -80,6 +80,12 @@ try {
   check('plan.md present', existsSync(path.join(specDir, 'implementation', 'plan.md')));
   check('mapping.md present', existsSync(path.join(specDir, 'implementation', 'mapping.md')));
 
+  console.log('# validate');
+  run(['validate', SPEC]);
+  const validationReport = readFileSync(path.join(specDir, 'validation-report.md'), 'utf8');
+  check('validation report written', /Status: \*\*(passed|blocked)\*\*/.test(validationReport));
+  check('unchecked spec is blocked', /Status: \*\*blocked\*\*/.test(validationReport));
+
   console.log('# status');
   const status = run(['status', SPEC]);
   const parsed = JSON.parse(status.stdout);

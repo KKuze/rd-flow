@@ -40,7 +40,7 @@ Produces a spec workspace with `brief.md`, `requirements.md`,
 | dafny-prove    | `dafny-prove`  | `rd-flow dafny verify <name>`                    |
 | dafny-build\*  | `dafny-build`  | `rd-flow dafny build <name> --target <lang>`     |
 | implement      | `implement`    | `rd-flow impl scaffold <name>`                   |
-| validate       | `validate`     | `rd-flow advance <name> validate`                |
+| validate       | `validate`     | `rd-flow validate <name>`                        |
 
 \* `dafny-build` is **optional**. Targets: `cs | java | go | js | py | cpp | rs`.
 Skip with `rd-flow advance <name> implement` if hand-translating from the
@@ -50,6 +50,39 @@ written alongside the proof report.
 
 Each `tla check` / `dafny verify` / `dafny build` updates `manifest.yaml`
 and regenerates `status.md`.
+
+## 3b. Close the spec
+
+```
+rd-flow validate <name>
+```
+
+Validation is the only phase that *refuses* to advance. It runs four
+families of check and writes `validation-report.md`:
+
+1. **Artefact presence** — every phase before `validate` left its file
+   behind (`brief.md`, `requirements.md`, `tla/model.tla`, `tla/model.cfg`,
+   `dafny/spec.dfy`, `implementation/plan.md`, `implementation/mapping.md`).
+2. **Gates** — `checks.tla` is `passed` and `checks.dafny` is `verified`.
+   `pending`, `failed`, and `skipped` all block. `dafny_build` only blocks
+   when it `failed`, since building is optional.
+3. **Freshness** — a check whose `last_run` pre-dates the mtime of the
+   artefact it checked proves nothing, so it blocks until re-run.
+4. **Mapping** — each row of `mapping.md` is resolved on both sides. The
+   left column (`tla/model.tla::Inv`) must name a file inside the spec
+   directory, and the symbol after `::` must appear in it. The right column
+   (`src/ledger.js:42`) must name a file relative to the project root, and
+   the line number, if given, must be within it. Unfilled template cells
+   like `(file:lineno)` count as blockers.
+
+Findings land on `manifest.yaml.blockers`; `current_phase` only becomes
+`validate` when that list is empty.
+
+| Flag           | Effect                                              |
+| -------------- | --------------------------------------------------- |
+| `--strict`     | exit non-zero when blocked (use this in CI)          |
+| `--no-advance` | run the checks and report, but never change the phase |
+| `--json`       | print the structured result instead of a summary     |
 
 ## 4. Resume
 

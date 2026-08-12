@@ -9,6 +9,7 @@ artifacts:
   dafny_proof: pending
   dafny_build: pending
   implementation_plan: pending
+  validation: pending
 checks:
   tla:
     status: pending
@@ -23,5 +24,9 @@ checks:
     last_run: null
     summary: ""
     target: null
+  validation:
+    status: pending
+    last_run: null
+    summary: ""
 blockers: []
 next_action: "Fill in requirements.md, then run `rd-flow tla scaffold`."

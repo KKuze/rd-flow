@@ -12,14 +12,28 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
 ## Steps
 
 1. Read `.formal/settings/rules/validation.md`.
-2. For each row of `mapping.md`:
-   - confirm the cited code file:line still exists,
-   - confirm the spec artefact it points to is in a passed/verified state
-     in `manifest.yaml`.
-3. If either side has drifted, re-run the relevant `rd-flow tla check` or
-   `rd-flow dafny verify` and update the mapping.
-4. Set `current_phase` to `validate` (`rd-flow advance <name> validate`).
+2. Run `rd-flow validate <name>`. It does the mechanical work for you:
+   artefact presence, the TLA+/Dafny gates, check freshness, and both ends
+   of every `mapping.md` row. Findings land in `validation-report.md` and
+   on `manifest.yaml.blockers`.
+3. Read the report. For each blocker:
+   - *unfilled or broken mapping row* — fix `mapping.md` so it cites a
+     real `file:line` and a real spec symbol,
+   - *gate not green* — re-run `rd-flow tla check <name>` or
+     `rd-flow dafny verify <name>`,
+   - *check pre-dates its artefact* — the artefact changed after it was
+     checked; re-run that check.
+4. Re-run `rd-flow validate <name>` until it reports `passed`. It sets
+   `current_phase` to `validate` itself — do not use `rd-flow advance` to
+   force the phase past a blocker.
 5. Optionally append a one-line summary to `.formal/steering/`.
+
+## Notes
+
+- `rd-flow validate <name> --strict` exits non-zero when blocked; use it
+  if you are wiring the spec into CI.
+- `--no-advance` runs the same checks without touching `current_phase`,
+  which is useful for a mid-implementation progress read.
 
 ## Handoff
 

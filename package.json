@@ -22,7 +22,9 @@
     "start": "node bin/rd-flow.js",
     "smoke": "node scripts/smoke.js",
     "smoke:tools": "node scripts/smoke-tools.js",
-    "smoke:build": "node scripts/smoke-build.js"
+    "smoke:build": "node scripts/smoke-build.js",
+    "smoke:validate": "node scripts/smoke-validate.js",
+    "smoke:all": "npm run smoke && npm run smoke:tools && npm run smoke:build && npm run smoke:validate"
   },
   "license": "MIT"
 }
