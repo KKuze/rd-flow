@@ -9,6 +9,7 @@ import * as workflow from './services/workflow.js';
 import * as tla from './services/tla.js';
 import * as dafny from './services/dafny.js';
 import * as impl from './services/implementation.js';
+import * as validate from './services/validate.js';
 import * as tools from './services/tools.js';
 import { info, error } from './utils/log.js';
 
@@ -25,6 +26,7 @@ Usage:
   rd-flow dafny verify <name>
   rd-flow dafny build <name> --target cs|java|go|js|py|cpp|rs
   rd-flow impl scaffold <name>
+  rd-flow validate <name> [--strict] [--no-advance] [--json]
   rd-flow advance <name> <phase>
   rd-flow tools install   [--tool tla|dafny|all] [--force]
                           [--tla-version <v>] [--dafny-version <v>]
@@ -122,6 +124,21 @@ export async function run(argv) {
         return;
       }
       throw new Error(`unknown subcommand: impl ${sub}`);
+    }
+    case 'validate': {
+      ensureName(sub, 'validate');
+      const opts = parseFlags(rest);
+      const r = validate.runValidate(cwd, sub, { advance: !opts['no-advance'] });
+      if (opts.json) {
+        process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+      } else {
+        info(`validation status: ${r.status} — see ${path.relative(cwd, r.report)}`);
+        for (const b of r.blockers) error(b);
+      }
+      // Default exit code stays 0 so the workflow reads like the other
+      // phases; --strict turns validation into a CI gate.
+      if (opts.strict && r.status !== 'passed') process.exitCode = 1;
+      return;
     }
     case 'tools': {
       if (sub === 'install') {

@@ -38,11 +38,15 @@ rd-flow dafny verify my-feature
 # optional: emit code in the target language
 rd-flow dafny build my-feature --target py
 rd-flow impl scaffold my-feature
+# edit .formal/specs/my-feature/implementation/mapping.md
+rd-flow validate my-feature
 rd-flow status my-feature
 ```
 
 If `tlc` / `dafny` aren't installed, the runners record a `skipped`
-status — the workflow still proceeds without crashing.
+status — the workflow still proceeds without crashing. `rd-flow validate`
+treats `skipped` as "phase incomplete", so a spec cannot close on the back
+of checks that never ran.
 
 ## Layout
 
@@ -61,6 +65,7 @@ status — the workflow still proceeds without crashing.
       implementation/
       manifest.yaml
       status.md
+      validation-report.md
   steering/
 
 .claude/
