@@ -13,7 +13,11 @@ One line per property in `model.tla`, linked to `requirements.md`.
   `timeout` never open a gate.
 - `EntrySound` (INV3) — a gated phase was entered with its gate open, or via
   a recorded `--force` override; never silently.
-- `Inv` — conjunction of the above; the only invariant in `model.cfg`.
+- `Inv` — conjunction of the above; the invariant in `model.cfg`.
+- `AutoAdvanceOwnFresh` (action property, D1) — a check that moves the
+  phase on finishing is itself fresh afterwards.
+- `AutoAdvanceNeverRegresses` (action property, D2) — finishing a check
+  never moves the phase backwards.
 
 ## Liveness
 
@@ -52,3 +56,15 @@ the target phase's gate to automatic transitions.
    `StartBuild` with `--force` (TLA+ / Dafny pending) → `FinishCheck(build,
    built)` → `phase = implement`. The override was recorded for
    `dafny-build`, not for `implement`.
+
+4. **Build of an outdated spec.dfy reaches implement** (D1, found during the
+   Dafny proof, then reproduced here). With the own-freshness conjunct
+   removed, TLC violates `AutoAdvanceOwnFresh` in 8 steps: TLC passes →
+   `StartBuild` on dfy c1 → `Edit(dfy)` to c0 → `dafny verify` passes on c0
+   → build finishes with snapshot c1 → `phase = implement` although the
+   build output is stale.
+5. **Re-running an upstream check moves the phase backwards** (D2, found by
+   running `rd-flow tla check phase-gates` while this spec sat in
+   `implement`: it dropped to `dafny-refine`). Guarded by
+   `AutoAdvanceNeverRegresses`.
+

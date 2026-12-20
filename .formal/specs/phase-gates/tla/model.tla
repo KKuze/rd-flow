@@ -52,6 +52,15 @@ Gate(p) == CASE p \in {"dafny-refine", "dafny-prove"}             -> {"tla"}
              [] OTHER                                              -> {}
 GatedPhases == {p \in Phases : Gate(p) # {}}
 
+\* Workflow order ("tla-model" stands for every ungated phase).
+Rank == [p \in Phases |->
+           CASE p = "tla-model"    -> 0
+             [] p = "dafny-refine" -> 1
+             [] p = "dafny-prove"  -> 2
+             [] p = "dafny-build"  -> 3
+             [] p = "implement"    -> 4
+             [] p = "validate"     -> 5]
+
 \* Phase a passing check moves to automatically (tla.js / dafny.js).
 AutoTarget(c) == CASE c = "tla"   -> "dafny-refine"
                    [] c = "dafny" -> "dafny-build"
@@ -125,7 +134,13 @@ FinishCheck(c) ==
              h      == [hash   EXCEPT ![c] = running[c]]
              target == AutoTarget(c)
              open   == GateOpenIn(st, h, target)
-             move   == v = Passing[c] /\ (AutoAdvanceGated => open)
+             \* The finishing check must itself be fresh (Dafny finding D1):
+             \* implement does not gate on the optional build.
+             own    == FreshIn(st, h, c)
+             \* Automatic transitions only move forward: re-running an upstream
+             \* check must not pull the spec back (dogfooding finding D2).
+             fwd    == Rank[target] > Rank[phase]
+             move   == v = Passing[c] /\ (AutoAdvanceGated => (open /\ own /\ fwd))
          IN /\ status'   = st
             /\ hash'     = h
             /\ examined' = [examined EXCEPT ![c] = running[c]]
@@ -176,6 +191,19 @@ NonPassingNeverOpens ==
 \* --force override — never silently.
 EntrySound ==
     phase \in GatedPhases => entry \in {"open", "forced"}
+
+\* D1 (action property): a check that moves the phase on finishing is itself
+\* fresh afterwards — e.g. a build of an outdated spec.dfy never carries the
+\* spec into implement. Checked as PROPERTY in model.cfg.
+AutoAdvanceOwnFresh ==
+    [][\A c \in Checks :
+         (running[c] # None /\ running'[c] = None /\ phase' # phase)
+            => FreshIn(status', hash', c)]_vars
+
+\* D2 (action property): finishing a check never moves the phase backwards.
+AutoAdvanceNeverRegresses ==
+    [][\A c \in Checks :
+         (running[c] # None /\ running'[c] = None) => Rank[phase'] >= Rank[phase]]_vars
 
 Inv ==
     /\ TypeOK
