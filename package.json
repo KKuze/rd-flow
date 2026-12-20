@@ -25,10 +25,15 @@
     "smoke:tools": "node scripts/smoke-tools.js",
     "smoke:build": "node scripts/smoke-build.js",
     "smoke:validate": "node scripts/smoke-validate.js",
-    "smoke:all": "npm run smoke && npm run smoke:tools && npm run smoke:build && npm run smoke:validate"
+    "smoke:all": "npm run smoke && npm run smoke:tools && npm run smoke:build && npm run smoke:validate",
+    "test:conformance": "node --test test/conformance/*.test.js",
+    "test:all": "npm test && npm run test:conformance && npm run smoke:all"
   },
   "license": "MIT",
   "dependencies": {
     "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "bignumber.js": "9.3.1"
   }
 }

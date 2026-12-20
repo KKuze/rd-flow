@@ -97,7 +97,7 @@ export function runVerify(projectRoot, name, { timeout } = {}) {
       // Build is optional but recommended; we park the spec there — but only
       // through an open gate (TLA+ must be fresh too).
       autoAdvance(projectRoot, name, m, 'dafny-build',
-        `Optional: \`rd-flow dafny build ${name} --target <lang>\`. Or skip to \`rd-flow impl scaffold ${name}\`.`);
+        `Optional: \`rd-flow dafny build ${name} --target <lang>\`. Or skip to \`rd-flow impl scaffold ${name}\`.`, 'dafny');
     } else if (verdict.status === 'skipped') {
       m.next_action = 'Install Dafny (`rd-flow tools install --tool dafny`) and re-run `rd-flow dafny verify`.';
     } else {
@@ -153,7 +153,7 @@ export function runBuild(projectRoot, name, { target, timeout, force = false } =
     if (verdict.status === 'built') {
       // A forced build (closed gate) must not carry the spec into implement.
       autoAdvance(projectRoot, name, m, 'implement',
-        `Run \`rd-flow impl scaffold ${name}\` and consume ${path.relative(projectRoot, outDir)} from the implementation.`);
+        `Run \`rd-flow impl scaffold ${name}\` and consume ${path.relative(projectRoot, outDir)} from the implementation.`, 'dafny_build');
     } else if (verdict.status === 'skipped') {
       m.next_action = 'Install Dafny (`rd-flow tools install --tool dafny`) and re-run `rd-flow dafny build`.';
     } else {

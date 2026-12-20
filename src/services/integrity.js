@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { specPaths } from './paths.js';
+import { PHASE_ORDER } from '../workflow/phases.js';
 
 // Which files each check consumes.
 function checkInputs(p) {
@@ -106,12 +107,28 @@ export function enforceGate(projectRoot, name, phase, manifest, { force = false 
 // build done). Must obey the same gate as an explicit transition — see
 // .formal/specs/phase-gates (INV3 EntrySound): without this, `dafny verify`
 // passing on an unchecked TLA+ model silently moved the spec to dafny-build.
+// The check that just finished must itself be fresh too: `implement` does not
+// gate on the optional build, so without this a build of an outdated
+// spec.dfy could still advance to implement (phase-gates Dafny proof,
+// finding D1). For tla/dafny the condition is already part of the gate.
 // Call inside an updateManifest mutator *after* recording the new verdict.
-export function autoAdvance(projectRoot, name, manifest, target, nextAction) {
+export function autoAdvance(projectRoot, name, manifest, target, nextAction, check) {
   const gate = evaluateGate(projectRoot, name, target, manifest);
-  if (gate.ok) {
+  const own = check ? freshness(projectRoot, name, manifest)[check] : null;
+  // "Fresh" = passing and not stale (spec.dfy `Fresh`); merely "not stale"
+  // would also accept a check that never ran (found by the conformance test).
+  if (own && !(own.passing && !own.stale)) {
+    gate.ok = false;
+    gate.unmet = [...gate.unmet, `${check} result is not fresh (status '${own.status}'${own.stale ? ', inputs changed while it ran' : ''})`];
+  }
+  // Forward only (phase-gates finding D2): re-running TLC while in
+  // `implement` must not drop the spec back to `dafny-refine`.
+  const forward = PHASE_ORDER.indexOf(target) > PHASE_ORDER.indexOf(manifest.current_phase);
+  if (gate.ok && forward) {
     manifest.current_phase = target;
     manifest.next_action = nextAction;
+  } else if (gate.ok) {
+    manifest.next_action = `Check succeeded; staying in '${manifest.current_phase}' (already past '${target}').`;
   } else {
     manifest.next_action =
       `Check succeeded, but staying in '${manifest.current_phase}': gate for '${target}' is closed ` +

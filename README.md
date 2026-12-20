@@ -63,6 +63,8 @@ both with pinned SHA-256 checksums.
 
 ```bash
 npm test                # unit + integration (node:test, no toolchain needed)
+npm run test:conformance  # verified Dafny spec ≡ implementation (~70 s)
+npm run test:all        # everything
 npm run smoke           # CLI end-to-end
 npm run smoke:build
 npm run smoke:tools
@@ -99,7 +101,7 @@ rd-flow checks its own design with rd-flow. Specs live in `.formal/specs/`:
 
 | Spec          | What it models                                         | State |
 | ------------- | ------------------------------------------------------ | ----- |
-| `phase-gates` | gates, staleness, automatic transitions (`integrity.js`) | TLA+ passed |
+| `phase-gates` | gates, staleness, automatic transitions, verdicts | TLA+ passed · Dafny verified (24) · JS conformance · validated |
 
 ```bash
 node bin/rd-flow.js init                    # regenerate ignored settings/skills
@@ -108,7 +110,10 @@ node bin/rd-flow.js tla check phase-gates
 ```
 
 Counter-examples TLC found are kept in each spec's `tla/properties.md` and
-replayed as regression tests (`test/phase-gates.test.js`).
+replayed as regression tests (`test/phase-gates.test.js`). The Dafny spec is
+compiled to JS and compared with the real implementation over the full
+input space (`npm run test:conformance`, needs `npm install`; fails if the
+compiled spec is stale).
 
 ## Docs
 
