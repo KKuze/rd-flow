@@ -179,7 +179,14 @@ test('reports do not leak absolute local paths', () => {
   assert.equal(report.includes(os.homedir()), false);
 });
 
-test('TLC is told not to write trace-exploration specs into the spec dir', () => {
-  fakeTool('tlc', `[[ " $* " == *" -noGenerateSpecTE "* ]] || { echo "missing flag" >&2; exit 1; }; ${TLC_PASS}`);
-  assert.equal(tla.runCheck(root, SPEC).status, 'passed');
+test('TLC trace-exploration files from a run are removed; flags stay 1.7-compatible', () => {
+  const dir = specPaths(root, SPEC).tla.dir;
+  fs.writeFileSync(path.join(dir, 'model_TTrace_1.tla'), 'pre-existing, not ours');
+  // TLC 1.7.x rejects unknown options, so -noGenerateSpecTE must not be passed.
+  fakeTool('tlc', `[[ " $* " == *" -noGenerateSpecTE "* ]] && { echo "Error: unrecognized option: -noGenerateSpecTE"; exit 1; }
+touch model_TTrace_1797759155.tla model_TTrace_1797759155.bin
+echo "Error: Invariant Inv is violated."; exit 12`);
+  assert.equal(tla.runCheck(root, SPEC).status, 'failed');
+  const left = fs.readdirSync(dir).filter((f) => f.includes('TTrace'));
+  assert.deepEqual(left, ['model_TTrace_1.tla']);
 });
