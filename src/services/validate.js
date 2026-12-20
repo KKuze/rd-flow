@@ -3,7 +3,7 @@
 // Everything the validate skill previously did by eye — walk `mapping.md`,
 // confirm each cited code location still exists, confirm the spec artefact it
 // points at is in a passed/verified state, notice checks that pre-date the
-// artefacts they checked — is mechanical. So it lives here, and the skill
+// artefacts they checked (via input hashes, see integrity.js) — is mechanical. So it lives here, and the skill
 // reads the report instead of re-deriving it.
 //
 // The output is a *findings list*. Blockers land on `manifest.blockers`; the
@@ -15,6 +15,7 @@ import path from 'node:path';
 import { specPaths } from './paths.js';
 import { exists, readFile, writeFileSafe } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
+import { freshness, PASSING } from './integrity.js';
 
 // A mapping cell that has not been filled in yet: the template's
 // `(file:lineno)`, an empty cell, a dash, or an explicit TODO marker.
@@ -29,8 +30,7 @@ export function runValidate(projectRoot, name, { advance = true } = {}) {
 
   const findings = [];
   findings.push(...checkArtefacts(p));
-  findings.push(...checkGates(manifest));
-  findings.push(...checkFreshness(p, manifest));
+  findings.push(...checkGates(projectRoot, manifest));
   const { rows, findings: mappingFindings } = checkMapping(projectRoot, p);
   findings.push(...mappingFindings);
 
@@ -81,44 +81,36 @@ function checkArtefacts(p) {
     .map(([label]) => blocker(`missing artefact: ${label}`));
 }
 
-// The mechanical gates. A `skipped` check means the tool was not installed —
-// per docs/workflow.md that is "phase incomplete", not "phase passed".
-function checkGates(m) {
+// The mechanical gates, evaluated against integrity.freshness(): a check
+// counts only if its verdict is passing *and* its recorded input hash still
+// matches the files on disk. `skipped` / `error` / `timeout` never count —
+// per docs/workflow.md they mean "phase incomplete".
+function checkGates(projectRoot, m) {
   const out = [];
-  const tla = m.checks?.tla?.status ?? 'pending';
-  if (tla !== 'passed') {
-    out.push(blocker(`TLA+ check is '${tla}' (expected 'passed') — run \`rd-flow tla check ${m.spec}\``));
-  }
-  const dafny = m.checks?.dafny?.status ?? 'pending';
-  if (dafny !== 'verified') {
-    out.push(blocker(`Dafny verification is '${dafny}' (expected 'verified') — run \`rd-flow dafny verify ${m.spec}\``));
-  }
-  // `dafny build` is optional, so only a hard failure counts against us.
-  const build = m.checks?.dafny_build?.status ?? 'pending';
-  if (build === 'failed') {
-    out.push(blocker(`Dafny build failed for target '${m.checks.dafny_build.target}' — fix or re-run without building`));
-  } else if (build === 'skipped' || build === 'pending') {
-    out.push(note('Dafny build not run (optional phase)'));
-  }
-  return out;
-}
-
-// A check that pre-dates the artefact it checked proves nothing.
-function checkFreshness(p, m) {
-  const out = [];
-  const pairs = [
-    ['TLA+ check', m.checks?.tla?.last_run, [p.tla.model, p.tla.cfg], `rd-flow tla check ${m.spec}`],
-    ['Dafny verification', m.checks?.dafny?.last_run, [p.dafny.spec], `rd-flow dafny verify ${m.spec}`],
+  const fr = freshness(projectRoot, m.spec, m);
+  const required = [
+    ['tla', 'TLA+ check', `rd-flow tla check ${m.spec}`],
+    ['dafny', 'Dafny verification', `rd-flow dafny verify ${m.spec}`],
   ];
-  for (const [label, lastRun, files, command] of pairs) {
-    const ran = lastRun ? Date.parse(lastRun) : NaN;
-    if (Number.isNaN(ran)) continue; // no run yet — already reported by checkGates
-    for (const file of files) {
-      if (!exists(file)) continue;
-      if (fs.statSync(file).mtimeMs > ran) {
-        out.push(blocker(`${label} pre-dates ${path.basename(file)} — re-run \`${command}\``));
-      }
+  for (const [key, label, command] of required) {
+    const f = fr[key];
+    if (!f.passing) {
+      out.push(blocker(`${label} is '${f.status}' (expected '${PASSING[key]}') — run \`${command}\``));
+    } else if (f.stale) {
+      out.push(blocker(`${label} is stale (inputs changed since it ran) — re-run \`${command}\``));
     }
+  }
+
+  // `dafny build` is optional, so only an attempted-and-unsuccessful build
+  // counts against us.
+  const build = fr.dafny_build;
+  const target = m.checks?.dafny_build?.target;
+  if (['failed', 'error', 'timeout'].includes(build.status)) {
+    out.push(blocker(`Dafny build ${build.status} for target '${target}' — fix or re-run without building`));
+  } else if (build.passing && build.stale) {
+    out.push(note(`Dafny build output for '${target}' is stale (spec.dfy changed since build)`));
+  } else if (!build.passing) {
+    out.push(note('Dafny build not run (optional phase)'));
   }
   return out;
 }

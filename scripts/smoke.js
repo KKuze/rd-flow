@@ -66,17 +66,21 @@ try {
   check('model.cfg present', existsSync(path.join(specDir, 'tla', 'model.cfg')));
   run(['tla', 'check', SPEC], { allowFail: true });
   const tlaReport = readFileSync(path.join(specDir, 'tla', 'check-report.md'), 'utf8');
-  check('tla check report mentions status', /Status: \*\*(passed|skipped|failed)\*\*/.test(tlaReport));
+  check('tla check report mentions status', /Status: \*\*(passed|skipped|failed|error|timeout)\*\*/.test(tlaReport));
 
   console.log('# dafny scaffold + verify');
-  run(['dafny', 'scaffold', SPEC]);
+  // Without a passing TLC run the gate is closed; it must refuse, then
+  // accept with --force (the override is recorded).
+  const gated = run(['dafny', 'scaffold', SPEC], { allowFail: true });
+  check('dafny scaffold refused while TLA+ gate is closed', gated.status !== 0 && /gate for 'dafny-refine'/.test(gated.stderr));
+  run(['dafny', 'scaffold', SPEC, '--force']);
   check('spec.dfy present', existsSync(path.join(specDir, 'dafny', 'spec.dfy')));
   run(['dafny', 'verify', SPEC], { allowFail: true });
   const dafnyReport = readFileSync(path.join(specDir, 'dafny', 'proof-report.md'), 'utf8');
-  check('dafny proof report mentions status', /Status: \*\*(verified|skipped|failed)\*\*/.test(dafnyReport));
+  check('dafny proof report mentions status', /Status: \*\*(verified|skipped|failed|error|timeout)\*\*/.test(dafnyReport));
 
   console.log('# impl scaffold');
-  run(['impl', 'scaffold', SPEC]);
+  run(['impl', 'scaffold', SPEC, '--force']);
   check('plan.md present', existsSync(path.join(specDir, 'implementation', 'plan.md')));
   check('mapping.md present', existsSync(path.join(specDir, 'implementation', 'mapping.md')));
 
@@ -93,10 +97,16 @@ try {
   check('manifest has current_phase', typeof parsed.manifest.current_phase === 'string');
 
   console.log('# advance');
-  run(['advance', SPEC, 'validate']);
+  run(['advance', SPEC, 'validate', '--force']);
   const status2 = run(['status', SPEC]);
   const parsed2 = JSON.parse(status2.stdout);
   check('advance updated current_phase', parsed2.manifest.current_phase === 'validate');
+  check('overrides recorded', Array.isArray(parsed2.manifest.overrides) && parsed2.manifest.overrides.length === 3);
+
+  console.log('# gate');
+  const g = run(['gate', SPEC], { allowFail: true });
+  check('gate exits non-zero when closed', g.status === 1);
+  check('gate prints JSON with ok=false', JSON.parse(g.stdout).ok === false);
 
   console.log('');
   if (failed === 0) {

@@ -42,6 +42,9 @@ Produces a spec workspace with `brief.md`, `requirements.md`,
 | implement      | `implement`    | `rd-flow impl scaffold <name>`                   |
 | validate       | `validate`     | `rd-flow validate <name>`                        |
 
+Note: TLC requires the module name to match the file name, so
+`model.tla` always declares `MODULE model`.
+
 \* `dafny-build` is **optional**. Targets: `cs | java | go | js | py | cpp | rs`.
 Skip with `rd-flow advance <name> implement` if hand-translating from the
 Dafny spec. The emitted artefacts land under
@@ -50,6 +53,56 @@ written alongside the proof report.
 
 Each `tla check` / `dafny verify` / `dafny build` updates `manifest.yaml`
 and regenerates `status.md`.
+
+### Check verdicts
+
+| Verdict                       | Meaning                                                        |
+| ----------------------------- | -------------------------------------------------------------- |
+| `passed` / `verified` / `built` | Success. TLC must print *"No error has been found"*; Dafny must print its verifier tally with 0 errors; build must emit files. |
+| `failed`                      | The tool ran and found a problem (property violation, proof obligation not discharged, build failure). |
+| `error`                       | The tool could not do its job (parse/resolution error, crash, unexpected output). |
+| `timeout`                     | Killed after the configured timeout.                           |
+| `skipped`                     | Tool not installed. The phase is **incomplete**, not passed.   |
+
+Each run records the exit code, duration, and a SHA-256 of its input files
+(`model.tla` + `model.cfg` for TLA+, `spec.dfy` for Dafny) in
+`manifest.yaml`.
+
+### Gates and staleness
+
+A check result only counts while its inputs are unchanged. Editing
+`model.tla` after a passing run makes the TLA+ result **stale**.
+`rd-flow status <name>` reports `checks.<check>.stale` live; `status.md`
+shows the staleness as of its last render.
+
+Forward transitions are gated:
+
+| Entering                                   | Requires (passing *and* fresh) |
+| ------------------------------------------ | ------------------------------ |
+| `dafny-refine`, `dafny-prove`              | TLA+                           |
+| `dafny-build`, `implement`, `validate`     | TLA+ and Dafny                 |
+
+`dafny scaffold`, `dafny build`, `impl scaffold` and `advance` refuse to
+proceed through a closed gate. `--force` overrides it and appends an entry
+to `manifest.overrides` (also shown in `status.md`). Running a check is
+never gated.
+
+For CI or a pre-merge hook:
+
+```
+rd-flow gate <name> [<phase>]   # prints JSON; exit 1 if closed (default phase: implement)
+```
+
+### Timeouts
+
+Defaults (seconds) live in `.formal/config.json` and survive `rd-flow init`:
+
+```json
+"timeouts": { "tla": 600, "dafny_verify": 300, "dafny_build": 600 }
+```
+
+Override per run with `--timeout <sec>` on `tla check`, `dafny verify`, and
+`dafny build`.
 
 ## 3b. Close the spec
 
@@ -64,10 +117,13 @@ families of check and writes `validation-report.md`:
    behind (`brief.md`, `requirements.md`, `tla/model.tla`, `tla/model.cfg`,
    `dafny/spec.dfy`, `implementation/plan.md`, `implementation/mapping.md`).
 2. **Gates** — `checks.tla` is `passed` and `checks.dafny` is `verified`.
-   `pending`, `failed`, and `skipped` all block. `dafny_build` only blocks
-   when it `failed`, since building is optional.
-3. **Freshness** — a check whose `last_run` pre-dates the mtime of the
-   artefact it checked proves nothing, so it blocks until re-run.
+   Every other verdict (`pending`, `failed`, `error`, `timeout`,
+   `skipped`) blocks. `dafny_build` is optional: it blocks only when an
+   attempted build ended `failed` / `error` / `timeout`.
+3. **Freshness** — a check whose recorded input hash no longer matches
+   the files it checked is stale and blocks until re-run (see *Gates and
+   staleness* above). Content hashes, not mtimes, so `git checkout` or a
+   fresh clone does not invalidate a result.
 4. **Mapping** — each row of `mapping.md` is resolved on both sides. The
    left column (`tla/model.tla::Inv`) must name a file inside the spec
    directory, and the symbol after `::` must appear in it. The right column
@@ -96,7 +152,8 @@ Prints the manifest. Whatever `current_phase` says is where you pick up.
 
 If `tlc` or `dafny` is not on PATH, the runner records `status: skipped`
 in the report and manifest. Treat that as "phase incomplete" — install
-the tool and re-run.
+the tool and re-run. The gates enforce this: a `skipped` check never
+opens a gate.
 
 ## 6. Provisioning TLA+ / Dafny
 

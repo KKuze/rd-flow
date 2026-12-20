@@ -8,7 +8,8 @@ description: Build the implementation plan and code mapping from a verified rd-f
 ## When to invoke
 
 - Current phase is `implement`.
-- `manifest.checks.dafny.status` is `verified`.
+- `rd-flow gate <name> implement` reports `"ok": true` (TLA+ passed,
+  Dafny verified, neither stale).
 
 ## Steps
 
@@ -20,6 +21,14 @@ description: Build the implementation plan and code mapping from a verified rd-f
 4. Maintain `mapping.md` as code lands. Each spec row points at a real
    `file:line` location; the header of `mapping.md` documents the exact
    reference format `rd-flow validate` expects.
+
+## Gates and `--force`
+
+rd-flow refuses to move a spec forward while a required check is not
+passing or is **stale** (its input files changed after the last run).
+Never pass `--force` on your own initiative: ask the user first, and only
+after explaining which gate is closed. Overrides are recorded in
+`manifest.overrides`.
 
 ## Handoff
 

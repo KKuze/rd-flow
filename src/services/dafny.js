@@ -1,19 +1,36 @@
 // Dafny scaffolding + verify + build runner.
 // Mirror of services/tla.js so the phases stay structurally aligned.
+//
+// Verify verdicts:
+//   verified — exit 0 and "Dafny program verifier finished with N verified, 0 errors"
+//   failed   — verification errors (exit 4)
+//   error    — CLI / parse / resolution / compile errors, or unexpected output
+//   timeout  — exceeded the configured timeout
+//   skipped  — dafny not installed (phase incomplete)
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { specPaths } from './paths.js';
 import { writeRendered } from './templates.js';
 import { ensureDir, exists, writeFileSafe } from '../utils/fs.js';
-import { updateManifest } from './status.js';
+import { readManifest, updateManifest } from './status.js';
 import { resolveTool } from './tools.js';
 import { toModuleName } from '../utils/names.js';
+import { runProcess } from './runner.js';
+import { timeoutMs } from './config.js';
+import { enforceGate, inputsHash, recordOverride } from './integrity.js';
 
 // Targets accepted by `dafny build -t:<target>`. Kept explicit so the CLI
 // can fail fast on typos before spawning dafny.
 export const BUILD_TARGETS = ['cs', 'java', 'go', 'js', 'py', 'cpp', 'rs'];
+
+// Dafny 4 exit codes.
+const DAFNY_EXIT = {
+  1: 'command-line error',
+  2: 'parse/resolution/type error',
+  3: 'compilation error',
+  4: 'verification errors',
+};
 
 function assertTarget(target) {
   if (!target) {
@@ -24,7 +41,14 @@ function assertTarget(target) {
   }
 }
 
-export function scaffold(projectRoot, name) {
+function requireManifest(projectRoot, name) {
+  const m = readManifest(projectRoot, name);
+  if (!m) throw new Error(`spec '${name}' not found`);
+  return m;
+}
+
+export function scaffold(projectRoot, name, { force = false } = {}) {
+  const gate = enforceGate(projectRoot, name, 'dafny-refine', requireManifest(projectRoot, name), { force });
   const p = specPaths(projectRoot, name);
   ensureDir(p.dafny.dir);
   const vars = { spec_name: name, module_name: toModuleName(name) };
@@ -33,134 +57,169 @@ export function scaffold(projectRoot, name) {
   writeRendered(p.dafny.report, 'dafny/proof-report.md', { ...vars, last_run: '(never)', status: 'pending', output: '(not yet executed)' });
 
   updateManifest(projectRoot, name, (m) => {
+    recordOverride(m, gate);
     m.artifacts.dafny_spec = 'draft';
     m.current_phase = 'dafny-refine';
     m.next_action = `Refine Dafny spec, then run \`rd-flow dafny verify ${name}\`.`;
   });
-  return p.dafny;
+  return { ...p.dafny, gate };
 }
 
-export function runVerify(projectRoot, name) {
+export function runVerify(projectRoot, name, { timeout } = {}) {
   const p = specPaths(projectRoot, name);
   if (!exists(p.dafny.spec)) {
     throw new Error(`Dafny spec not scaffolded — run \`rd-flow dafny scaffold ${name}\``);
   }
 
-  const result = invokeDafnyVerify(projectRoot, p.dafny.spec);
+  const hash = inputsHash(projectRoot, name, 'dafny');
+  const dafny = resolveTool(projectRoot, 'dafny');
+  const run = runProcess(dafny, ['verify', p.dafny.spec], { timeoutMs: timeoutMs(projectRoot, 'dafny_verify', timeout) });
+  const verdict = interpretDafnyVerify(run);
   const stamp = new Date().toISOString();
-  const status = result.ok ? 'verified' : (result.skipped ? 'skipped' : 'failed');
-  const summary = result.summary;
 
   writeFileSafe(
     p.dafny.report,
-    renderProofReport({ name, status, summary, stamp, stdout: result.stdout, stderr: result.stderr }),
+    renderProofReport({ name, stamp, verdict, run }),
     { overwrite: true },
   );
 
   updateManifest(projectRoot, name, (m) => {
-    m.artifacts.dafny_proof = status === 'verified' ? 'verified' : (status === 'skipped' ? 'skipped' : 'failed');
-    m.checks.dafny = { status, last_run: stamp, summary };
-    if (status === 'verified') {
+    m.artifacts.dafny_proof = verdict.status;
+    m.checks.dafny = {
+      status: verdict.status,
+      last_run: stamp,
+      summary: verdict.summary,
+      exit_code: run.exitCode,
+      duration_ms: run.durationMs,
+      inputs_hash: hash,
+    };
+    if (verdict.status === 'verified') {
       // Build is optional but recommended; we park the spec there.
-      // Users may skip ahead to `implement` manually.
       m.current_phase = 'dafny-build';
       m.next_action = `Optional: \`rd-flow dafny build ${name} --target <lang>\`. Or skip to \`rd-flow impl scaffold ${name}\`.`;
-    } else if (status === 'failed') {
-      m.next_action = `Fix Dafny proof obligations; see ${p.dafny.report}`;
+    } else if (verdict.status === 'skipped') {
+      m.next_action = 'Install Dafny (`rd-flow tools install --tool dafny`) and re-run `rd-flow dafny verify`.';
+    } else {
+      m.next_action = `Dafny verify ${verdict.status}: ${verdict.summary}. See ${path.relative(projectRoot, p.dafny.report)}`;
     }
   });
-  return { status, summary, report: p.dafny.report };
+  return { ...verdict, report: p.dafny.report };
 }
 
-export function runBuild(projectRoot, name, { target } = {}) {
+export function runBuild(projectRoot, name, { target, timeout, force = false } = {}) {
   assertTarget(target);
   const p = specPaths(projectRoot, name);
   if (!exists(p.dafny.spec)) {
     throw new Error(`Dafny spec not scaffolded — run \`rd-flow dafny scaffold ${name}\``);
   }
+  const gate = enforceGate(projectRoot, name, 'dafny-build', requireManifest(projectRoot, name), { force });
 
   const outDir = p.dafny.outForTarget(target);
   // Clean prior output for this target so the report reflects a fresh run.
   if (fs.existsSync(outDir)) fs.rmSync(outDir, { recursive: true, force: true });
   ensureDir(outDir);
 
-  const result = invokeDafnyBuild(projectRoot, p.dafny.spec, target, outDir);
+  const hash = inputsHash(projectRoot, name, 'dafny_build');
+  const dafny = resolveTool(projectRoot, 'dafny');
+  // `--output` controls where dafny places the emitted artefacts. We point
+  // it at our per-target subdir so re-running for a different target does
+  // not clobber prior output.
+  const args = ['build', `--target:${target}`, `--output:${path.join(outDir, 'spec')}`, p.dafny.spec];
+  const run = runProcess(dafny, args, { timeoutMs: timeoutMs(projectRoot, 'dafny_build', timeout) });
+  const files = run.kind === 'exited' && run.exitCode === 0 ? listFiles(outDir) : [];
+  const verdict = interpretDafnyBuild(run, target, files.length);
   const stamp = new Date().toISOString();
-  const status = result.ok ? 'built' : (result.skipped ? 'skipped' : 'failed');
-  const summary = result.summary;
-
-  const artefacts = result.ok ? listFiles(outDir).map((f) => path.relative(projectRoot, f)) : [];
+  const artefacts = verdict.status === 'built' ? files.map((f) => path.relative(projectRoot, f)) : [];
 
   writeFileSafe(
     p.dafny.buildReport,
-    renderBuildReport({ name, target, status, summary, stamp, outDir, artefacts, stdout: result.stdout, stderr: result.stderr }),
+    renderBuildReport({ name, target, stamp, outDir, artefacts, verdict, run }),
     { overwrite: true },
   );
 
   updateManifest(projectRoot, name, (m) => {
-    if (!m.artifacts.dafny_build) m.artifacts.dafny_build = 'pending';
-    m.artifacts.dafny_build = status === 'built' ? 'built' : (status === 'skipped' ? 'skipped' : 'failed');
-    if (!m.checks.dafny_build) m.checks.dafny_build = { status: 'pending', last_run: null, summary: '' };
-    m.checks.dafny_build = { status, last_run: stamp, summary, target };
-    if (status === 'built') {
+    recordOverride(m, gate);
+    m.artifacts.dafny_build = verdict.status;
+    m.checks.dafny_build = {
+      status: verdict.status,
+      last_run: stamp,
+      summary: verdict.summary,
+      target,
+      exit_code: run.exitCode,
+      duration_ms: run.durationMs,
+      inputs_hash: hash,
+    };
+    if (verdict.status === 'built') {
       m.current_phase = 'implement';
       m.next_action = `Run \`rd-flow impl scaffold ${name}\` and consume ${path.relative(projectRoot, outDir)} from the implementation.`;
-    } else if (status === 'failed') {
-      m.next_action = `Fix dafny build errors for target ${target}; see ${p.dafny.buildReport}`;
+    } else if (verdict.status === 'skipped') {
+      m.next_action = 'Install Dafny (`rd-flow tools install --tool dafny`) and re-run `rd-flow dafny build`.';
+    } else {
+      m.next_action = `Dafny build (${target}) ${verdict.status}: ${verdict.summary}. See ${path.relative(projectRoot, p.dafny.buildReport)}`;
     }
   });
-  return { status, summary, report: p.dafny.buildReport, outDir, artefacts };
+  return { ...verdict, report: p.dafny.buildReport, outDir, artefacts, gate };
 }
 
-function invokeDafnyVerify(projectRoot, specPath) {
-  const dafny = resolveTool(projectRoot, 'dafny');
-  const probe = spawnSync(dafny, ['--version'], { encoding: 'utf8' });
-  if (probe.error && probe.error.code === 'ENOENT') {
-    return {
-      ok: false,
-      skipped: true,
-      summary: 'dafny not found — run `rd-flow tools install --tool dafny`',
-      stdout: '',
-      stderr: 'Dafny not installed',
-    };
+// Pure: map a runProcess result for `dafny verify` to { status, summary, counts }.
+export function interpretDafnyVerify(run) {
+  const common = commonVerdict(run);
+  if (common) return { ...common, counts: null };
+
+  const out = `${run.stdout}\n${run.stderr}`;
+  const counts = parseVerifierCounts(out);
+
+  if (run.exitCode === 0) {
+    if (!counts) {
+      return { status: 'error', summary: 'dafny exited 0 but did not report verifier results', counts };
+    }
+    if (counts.errors > 0) {
+      return { status: 'failed', summary: `${counts.errors} verification error(s) despite exit 0`, counts };
+    }
+    const warn = counts.verified === 0 ? ' — WARNING: nothing was verified; the spec may be vacuous' : '';
+    return { status: 'verified', summary: `${counts.verified} verified, 0 errors${warn}`, counts };
   }
-  const run = spawnSync(dafny, ['verify', specPath], { encoding: 'utf8', timeout: 120_000 });
-  return {
-    ok: run.status === 0,
-    skipped: false,
-    summary: run.status === 0 ? 'dafny verify reported success' : `dafny verify exited with status ${run.status}`,
-    stdout: run.stdout || '',
-    stderr: run.stderr || '',
-  };
+  if (run.exitCode === 4) {
+    const tally = counts ? `${counts.verified} verified, ${counts.errors} error(s)` : 'verification errors';
+    return { status: 'failed', summary: tally, counts };
+  }
+  return { status: 'error', summary: describeExit(run, out), counts };
 }
 
-function invokeDafnyBuild(projectRoot, specPath, target, outDir) {
-  const dafny = resolveTool(projectRoot, 'dafny');
-  const probe = spawnSync(dafny, ['--version'], { encoding: 'utf8' });
-  if (probe.error && probe.error.code === 'ENOENT') {
-    return {
-      ok: false,
-      skipped: true,
-      summary: 'dafny not found — run `rd-flow tools install --tool dafny`',
-      stdout: '',
-      stderr: 'Dafny not installed',
-    };
+// Pure: map a runProcess result for `dafny build` to { status, summary }.
+export function interpretDafnyBuild(run, target, fileCount) {
+  const common = commonVerdict(run);
+  if (common) return common;
+  const out = `${run.stdout}\n${run.stderr}`;
+  if (run.exitCode === 0) {
+    if (fileCount === 0) {
+      return { status: 'error', summary: `dafny build --target ${target} exited 0 but produced no files` };
+    }
+    return { status: 'built', summary: `dafny build --target ${target} produced ${fileCount} file(s)` };
   }
-  // `--output` controls where dafny places the emitted artefacts. We point
-  // it at our per-target subdir so re-running for a different target does
-  // not clobber prior output.
-  const outBase = path.join(outDir, 'spec');
-  const args = ['build', `--target:${target}`, `--output:${outBase}`, specPath];
-  const run = spawnSync(dafny, args, { encoding: 'utf8', timeout: 180_000 });
-  return {
-    ok: run.status === 0,
-    skipped: false,
-    summary: run.status === 0
-      ? `dafny build --target ${target} reported success`
-      : `dafny build --target ${target} exited with status ${run.status}`,
-    stdout: run.stdout || '',
-    stderr: run.stderr || '',
-  };
+  if (run.exitCode === 4) return { status: 'failed', summary: `verification errors during build (${target})` };
+  return { status: 'failed', summary: describeExit(run, out) };
+}
+
+function commonVerdict(run) {
+  if (run.kind === 'missing') {
+    return { status: 'skipped', summary: 'dafny not found — run `rd-flow tools install --tool dafny`' };
+  }
+  if (run.kind === 'timeout') return { status: 'timeout', summary: `dafny ${run.message}` };
+  if (run.kind === 'error') return { status: 'error', summary: `dafny ${run.message}` };
+  return null;
+}
+
+function parseVerifierCounts(out) {
+  const m = out.match(/Dafny program verifier finished with (\d+) verified, (\d+) errors?/);
+  if (!m) return null;
+  return { verified: Number(m[1]), errors: Number(m[2]) };
+}
+
+function describeExit(run, out) {
+  const firstError = (out.match(/^.*\bError:? .+$/m) || [])[0];
+  const kind = DAFNY_EXIT[run.exitCode] || `exit status ${run.exitCode}`;
+  return firstError ? `${kind}: ${firstError.trim()}` : kind;
 }
 
 function listFiles(dir) {
@@ -174,36 +233,40 @@ function listFiles(dir) {
   return out;
 }
 
-function renderProofReport({ name, status, summary, stamp, stdout, stderr }) {
+function renderProofReport({ name, stamp, verdict, run }) {
   return [
     `# Dafny Proof Report — ${name}`,
     '',
-    `- Status: **${status}**`,
+    `- Status: **${verdict.status}**`,
     `- Last run: ${stamp}`,
-    `- Summary: ${summary}`,
+    `- Summary: ${verdict.summary}`,
+    `- Exit code: ${run.exitCode ?? '(none)'}`,
+    `- Duration: ${(run.durationMs / 1000).toFixed(1)}s`,
     '',
     '## stdout',
     '```',
-    stdout || '(empty)',
+    run.stdout || '(empty)',
     '```',
     '',
     '## stderr',
     '```',
-    stderr || '(empty)',
+    run.stderr || '(empty)',
     '```',
     '',
   ].join('\n');
 }
 
-function renderBuildReport({ name, target, status, summary, stamp, outDir, artefacts, stdout, stderr }) {
+function renderBuildReport({ name, target, stamp, outDir, artefacts, verdict, run }) {
   const list = artefacts.length ? artefacts.map((f) => `- ${f}`).join('\n') : '(none)';
   return [
     `# Dafny Build Report — ${name}`,
     '',
-    `- Status: **${status}**`,
+    `- Status: **${verdict.status}**`,
     `- Target: \`${target}\``,
     `- Last run: ${stamp}`,
-    `- Summary: ${summary}`,
+    `- Summary: ${verdict.summary}`,
+    `- Exit code: ${run.exitCode ?? '(none)'}`,
+    `- Duration: ${(run.durationMs / 1000).toFixed(1)}s`,
     `- Output dir: ${outDir}`,
     '',
     '## Artefacts',
@@ -211,12 +274,12 @@ function renderBuildReport({ name, target, status, summary, stamp, outDir, artef
     '',
     '## stdout',
     '```',
-    stdout || '(empty)',
+    run.stdout || '(empty)',
     '```',
     '',
     '## stderr',
     '```',
-    stderr || '(empty)',
+    run.stderr || '(empty)',
     '```',
     '',
   ].join('\n');

@@ -11,6 +11,7 @@ Planned tools (1:1 with the existing service functions):
 | `workflow.init`           | `installer/install.install`            |
 | `workflow.status`         | `services/workflow.status`             |
 | `workflow.advance`        | `services/workflow.advance`            |
+| `workflow.gate`           | `services/workflow.gate`               |
 | `spec.create`             | `services/spec.createSpec`             |
 | `spec.list`               | `services/spec.listSpecs`              |
 | `tla.scaffold`            | `services/tla.scaffold`                |

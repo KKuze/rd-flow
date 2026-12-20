@@ -11,18 +11,10 @@
 import fs from 'node:fs';
 import { specPaths } from './paths.js';
 import { ensureDir, writeFileSafe } from '../utils/fs.js';
+import { PHASE_ORDER } from '../workflow/phases.js';
+import { freshness } from './integrity.js';
 
-export const PHASES = [
-  'discovery',
-  'requirements',
-  'tla-model',
-  'tla-check',
-  'dafny-refine',
-  'dafny-prove',
-  'dafny-build',
-  'implement',
-  'validate',
-];
+export const PHASES = PHASE_ORDER;
 
 export function initialManifest(name) {
   return {
@@ -48,6 +40,7 @@ export function initialManifest(name) {
       validation: { status: 'pending', last_run: null, summary: '' },
     },
     blockers: [],
+    overrides: [],
     next_action: 'Fill in requirements.md, then run `rd-flow tla scaffold`.',
   };
 }
@@ -89,24 +82,30 @@ function renderStatusMd(projectRoot, name, m) {
   }
   lines.push('');
   lines.push('## Checks');
-  lines.push(`- TLA+: ${m.checks.tla.status}` + (m.checks.tla.last_run ? ` (last: ${m.checks.tla.last_run})` : ''));
-  if (m.checks.tla.summary) lines.push(`  - ${m.checks.tla.summary}`);
-  lines.push(`- Dafny: ${m.checks.dafny.status}` + (m.checks.dafny.last_run ? ` (last: ${m.checks.dafny.last_run})` : ''));
-  if (m.checks.dafny.summary) lines.push(`  - ${m.checks.dafny.summary}`);
-  if (m.checks.dafny_build) {
-    const target = m.checks.dafny_build.target ? ` [${m.checks.dafny_build.target}]` : '';
-    lines.push(`- Dafny build${target}: ${m.checks.dafny_build.status}` + (m.checks.dafny_build.last_run ? ` (last: ${m.checks.dafny_build.last_run})` : ''));
-    if (m.checks.dafny_build.summary) lines.push(`  - ${m.checks.dafny_build.summary}`);
+  const fr = freshness(projectRoot, name, m);
+  const labels = { tla: 'TLA+', dafny: 'Dafny', dafny_build: 'Dafny build' };
+  for (const [key, label] of Object.entries(labels)) {
+    const c = m.checks?.[key];
+    if (!c) continue;
+    const target = key === 'dafny_build' && c.target ? ` [${c.target}]` : '';
+    const stale = fr[key].stale ? ' — **STALE** (inputs changed since last run)' : '';
+    lines.push(`- ${label}${target}: ${c.status}` + (c.last_run ? ` (last: ${c.last_run})` : '') + stale);
+    if (c.summary) lines.push(`  - ${c.summary}`);
   }
-  if (m.checks.validation) {
+  if (m.checks?.validation) {
     lines.push(`- Validation: ${m.checks.validation.status}` + (m.checks.validation.last_run ? ` (last: ${m.checks.validation.last_run})` : ''));
     if (m.checks.validation.summary) lines.push(`  - ${m.checks.validation.summary}`);
   }
   lines.push('');
   lines.push('## Blockers');
-  if (!m.blockers.length) lines.push('- (none)');
+  if (!m.blockers?.length) lines.push('- (none)');
   else for (const b of m.blockers) lines.push(`- ${b}`);
   lines.push('');
+  if (Array.isArray(m.overrides) && m.overrides.length) {
+    lines.push('## Gate overrides');
+    for (const o of m.overrides) lines.push(`- ${o}`);
+    lines.push('');
+  }
   lines.push('## Next action');
   lines.push(m.next_action || '(none)');
   lines.push('');

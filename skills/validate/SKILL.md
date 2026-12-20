@@ -21,8 +21,8 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
      real `file:line` and a real spec symbol,
    - *gate not green* — re-run `rd-flow tla check <name>` or
      `rd-flow dafny verify <name>`,
-   - *check pre-dates its artefact* — the artefact changed after it was
-     checked; re-run that check.
+   - *check is stale* — the artefact changed after it was checked
+     (input hash mismatch); re-run that check.
 4. Re-run `rd-flow validate <name>` until it reports `passed`. It sets
    `current_phase` to `validate` itself — do not use `rd-flow advance` to
    force the phase past a blocker.
@@ -34,6 +34,13 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
   if you are wiring the spec into CI.
 - `--no-advance` runs the same checks without touching `current_phase`,
   which is useful for a mid-implementation progress read.
+## Gates and `--force`
+
+rd-flow refuses to move a spec forward while a required check is not
+passing or is **stale** (its input files changed after the last run).
+Never pass `--force` on your own initiative: ask the user first, and only
+after explaining which gate is closed. Overrides are recorded in
+`manifest.overrides`.
 
 ## Handoff
 

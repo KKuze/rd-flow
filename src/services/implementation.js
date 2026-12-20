@@ -1,9 +1,14 @@
 import { specPaths } from './paths.js';
 import { writeRendered } from './templates.js';
 import { ensureDir } from '../utils/fs.js';
-import { updateManifest } from './status.js';
+import { readManifest, updateManifest } from './status.js';
+import { enforceGate, recordOverride } from './integrity.js';
 
-export function scaffold(projectRoot, name) {
+export function scaffold(projectRoot, name, { force = false } = {}) {
+  const manifest = readManifest(projectRoot, name);
+  if (!manifest) throw new Error(`spec '${name}' not found`);
+  const gate = enforceGate(projectRoot, name, 'implement', manifest, { force });
+
   const p = specPaths(projectRoot, name);
   ensureDir(p.implementation.dir);
   const vars = { spec_name: name };
@@ -11,9 +16,10 @@ export function scaffold(projectRoot, name) {
   writeRendered(p.implementation.mapping, 'implementation/mapping.md', vars);
 
   updateManifest(projectRoot, name, (m) => {
+    recordOverride(m, gate);
     m.artifacts.implementation_plan = 'draft';
     m.current_phase = 'implement';
     m.next_action = `Author plan.md & mapping.md, then run \`rd-flow validate ${name}\`.`;
   });
-  return p.implementation;
+  return { ...p.implementation, gate };
 }

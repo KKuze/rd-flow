@@ -19,7 +19,8 @@ service module already obeys these rules:
 | ------------------------- | --------------------------------------- | ----- |
 | `workflow.init`           | `installer/install.install`             | Idempotent. |
 | `workflow.status`         | `services/workflow.status`              | Whole project or single spec. |
-| `workflow.advance`        | `services/workflow.advance`             | Manual phase override. |
+| `workflow.advance`        | `services/workflow.advance`             | Gated; `force` records an override. |
+| `workflow.gate`           | `services/workflow.gate`                | Read-only gate evaluation. |
 | `spec.create`             | `services/spec.createSpec`              | Throws on duplicate. |
 | `spec.list`               | `services/spec.listSpecs`               |  |
 | `tla.scaffold`            | `services/tla.scaffold`                 | Writes templates only. |

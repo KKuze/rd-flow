@@ -8,7 +8,7 @@ description: Compile a verified Dafny spec to a target language (cs, java, go, j
 ## When to invoke
 
 - Current phase is `dafny-build`.
-- `manifest.checks.dafny.status` is `verified`.
+- `rd-flow gate <name> dafny-build` reports `"ok": true`.
 - The team has decided to take the Dafny-emitted code (in full or in
   part) into the implementation rather than hand-translating everything.
 
@@ -29,6 +29,8 @@ description: Compile a verified Dafny spec to a target language (cs, java, go, j
      `implement`.
    - `skipped` (no dafny on PATH and no local install) → instruct the
      user to run `rd-flow tools install --tool dafny` first.
+   - `error` → dafny exited 0 but emitted nothing; inspect the report.
+   - `timeout` → raise `--timeout <sec>` or `timeouts.dafny_build`.
    - `failed` → surface stderr; common causes are missing target host
      toolchains (e.g. `go`, `dotnet`) or Dafny features that are not
      supported by the chosen backend.
@@ -39,9 +41,18 @@ description: Compile a verified Dafny spec to a target language (cs, java, go, j
 ## Skipping this phase
 
 If the team prefers a fully hand-written implementation, run
-`rd-flow advance <name> implement` instead. Record the decision in a
+`rd-flow advance <name> implement` instead (the gate still requires a
+fresh TLA+ pass and Dafny verification). Record the decision in a
 new `blockers` entry on `manifest.yaml` or a one-line note in
 `refinement.md` so future readers know why.
+
+## Gates and `--force`
+
+rd-flow refuses to move a spec forward while a required check is not
+passing or is **stale** (its input files changed after the last run).
+Never pass `--force` on your own initiative: ask the user first, and only
+after explaining which gate is closed. Overrides are recorded in
+`manifest.overrides`.
 
 ## Handoff
 
