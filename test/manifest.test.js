@@ -93,8 +93,11 @@ test('concurrent writers in separate processes do not lose updates', async () =>
     console.log = log;
   }
   const statusUrl = new URL('../src/services/status.js', import.meta.url).href;
-  const WRITERS = 8;
-  const EACH = 5;
+  // Writers that exit while others are waiting is what exposed the
+  // stale-lock race (a just-released holder looks dead), so use many
+  // short-lived processes.
+  const WRITERS = 16;
+  const EACH = 8;
   const script = `
     import { updateManifest } from ${JSON.stringify(statusUrl)};
     const [root, id, n] = process.argv.slice(1);
