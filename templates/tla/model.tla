@@ -1,4 +1,4 @@
----------------------------- MODULE {{module_name}} ----------------------------
+---------------------------- MODULE model ----------------------------
 (*
   Abstract behavioural specification for `{{spec_name}}`.
 
