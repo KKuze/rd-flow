@@ -34,8 +34,9 @@ dogfooding run.
 
 ## Out of scope
 
-- Concurrent writers to `manifest.yaml` (read-modify-write races). Noted
-  as an open question; the model treats each manifest update as atomic.
+- Concurrent writers to `manifest.yaml` (read-modify-write races). The
+  model treats each manifest update as atomic; since stage 2 the code
+  enforces that with a lock (requirements.md Q1).
 - The internals of TLC / Dafny: their verdicts are nondeterministic inputs.
 - Report rendering, `status.md`, tool installation.
 - Hash collisions (content is modelled as content-addressed values).
