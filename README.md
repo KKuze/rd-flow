@@ -86,6 +86,23 @@ npm run smoke:validate
   skills/          # one folder per phase
 ```
 
+## Self-verification (dogfooding)
+
+rd-flow checks its own design with rd-flow. Specs live in `.formal/specs/`:
+
+| Spec          | What it models                                         | State |
+| ------------- | ------------------------------------------------------ | ----- |
+| `phase-gates` | gates, staleness, automatic transitions (`integrity.js`) | TLA+ passed |
+
+```bash
+node bin/rd-flow.js init                    # regenerate ignored settings/skills
+node bin/rd-flow.js tools install --tool tla
+node bin/rd-flow.js tla check phase-gates
+```
+
+Counter-examples TLC found are kept in each spec's `tla/properties.md` and
+replayed as regression tests (`test/phase-gates.test.js`).
+
 ## Docs
 
 - `docs/architecture.md` — three-layer design (skills / services / artefacts)

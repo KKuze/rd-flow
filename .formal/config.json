@@ -1,0 +1,17 @@
+{
+  "timeouts": {
+    "tla": 600,
+    "dafny_verify": 300,
+    "dafny_build": 600
+  },
+  "rd_flow_version": "0.1.0",
+  "installed_at": "2026-12-20T09:30:26.488Z",
+  "agent": "claude-code",
+  "paths": {
+    "formal": ".formal",
+    "specs": ".formal/specs",
+    "templates": ".formal/settings/templates",
+    "rules": ".formal/settings/rules",
+    "skills": ".claude/skills"
+  }
+}

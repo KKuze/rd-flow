@@ -1,0 +1,8 @@
+node_modules/
+
+# rd-flow dogfooding (rd-flow verifies its own design under .formal/specs/).
+# Regenerate the ignored parts with `node bin/rd-flow.js init` and
+# `node bin/rd-flow.js tools install`.
+.formal/tools/
+.formal/settings/
+.claude/skills/
