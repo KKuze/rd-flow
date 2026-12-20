@@ -1,5 +1,7 @@
 # rd-flow
 
+[![CI](https://github.com/KKuze/rd-flow/actions/workflows/ci.yml/badge.svg)](https://github.com/KKuze/rd-flow/actions/workflows/ci.yml)
+
 **Refinement-Driven Flow** — a minimum scaffold for formal-spec-driven
 feature work, oriented around
 *TLA+ → check → Dafny → prove → implement* rather than design/tasks docs.
@@ -54,7 +56,7 @@ See `docs/workflow.md`.
 
 ## Dependencies
 
-Node >= 18 and one runtime dependency, [`yaml`](https://www.npmjs.com/package/yaml)
+Node >= 20 and one runtime dependency, [`yaml`](https://www.npmjs.com/package/yaml)
 (ISC, no transitive deps) for `manifest.yaml`. TLA+ needs Java; Dafny
 self-contained builds need nothing else. `rd-flow tools install` fetches
 both with pinned SHA-256 checksums.
@@ -70,6 +72,19 @@ npm run smoke:build
 npm run smoke:tools
 npm run smoke:validate
 ```
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push to `main` and every PR:
+
+| Job | What it proves |
+| --- | -------------- |
+| `test` (Linux node 20/22, macOS node 22) | `npm test` + all smoke tests |
+| `conformance` | the verified Dafny spec, compiled to JS, computes the same answers as the real code |
+| `formal` | re-runs TLC and Dafny on every committed spec with the pinned toolchain, rebuilds the compiled spec and checks it is byte-identical to the commit, and re-validates closed specs |
+
+`npm run verify:formal` runs the `formal` job locally (on a temp copy; the
+working tree is not touched).
 
 ## Layout
 
