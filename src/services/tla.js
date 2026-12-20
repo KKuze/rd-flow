@@ -98,14 +98,22 @@ function invokeTLC(projectRoot, p, timeout) {
   const tlc = resolveTool(projectRoot, 'tlc');
   // TLC writes a `states/` directory into its metadir; keep it out of the repo.
   const metadir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-flow-tlc-'));
+  // On a violation TLC >= 1.7 also drops `model_TTrace_<ts>.{tla,bin}` next to
+  // the model. `-noGenerateSpecTE` would prevent that but only exists in
+  // 1.8, and 1.7.x rejects unknown flags — so remove what this run created
+  // instead (the trace itself is preserved in the report's stdout).
+  const before = new Set(fs.readdirSync(p.tla.dir));
   try {
     return runProcess(
       tlc,
-      ['-metadir', metadir, '-noGenerateSpecTE', '-config', path.basename(p.tla.cfg), path.basename(p.tla.model)],
+      ['-metadir', metadir, '-config', path.basename(p.tla.cfg), path.basename(p.tla.model)],
       { timeoutMs: timeout, cwd: p.tla.dir },
     );
   } finally {
     fs.rmSync(metadir, { recursive: true, force: true });
+    for (const f of fs.readdirSync(p.tla.dir)) {
+      if (!before.has(f) && /_TTrace_\d+\.(tla|bin)$/.test(f)) fs.rmSync(path.join(p.tla.dir, f), { force: true });
+    }
   }
 }
 

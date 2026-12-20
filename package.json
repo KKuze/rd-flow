@@ -27,5 +27,8 @@
     "smoke:validate": "node scripts/smoke-validate.js",
     "smoke:all": "npm run smoke && npm run smoke:tools && npm run smoke:build && npm run smoke:validate"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
 }

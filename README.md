@@ -52,6 +52,13 @@ record `skipped`, which never opens a gate. `rd-flow validate` closes the
 spec only when every check is passing and fresh and `mapping.md` resolves.
 See `docs/workflow.md`.
 
+## Dependencies
+
+Node >= 18 and one runtime dependency, [`yaml`](https://www.npmjs.com/package/yaml)
+(ISC, no transitive deps) for `manifest.yaml`. TLA+ needs Java; Dafny
+self-contained builds need nothing else. `rd-flow tools install` fetches
+both with pinned SHA-256 checksums.
+
 ## Tests
 
 ```bash

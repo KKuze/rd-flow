@@ -54,6 +54,8 @@
 
 ## Open questions
 
-- Q1. Concurrent `updateManifest` calls are read-modify-write without a
-  lock; parallel checks can lose each other's update. Out of scope here;
-  candidate for stage 2 (atomic write + lock or retry).
+- Q1. ~~Concurrent `updateManifest` calls are read-modify-write without a
+  lock; parallel checks can lose each other's update.~~ **Resolved in
+  stage 2**: per-spec lock + atomic rename (`src/utils/lock.js`), covered by
+  `test/manifest.test.js`. This justifies the model's assumption that each
+  manifest update is atomic.

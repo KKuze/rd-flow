@@ -80,12 +80,17 @@ globalThis.fetch = async function stubFetch(url) {
 
 const tools = await import(path.join(ROOT, 'src/services/tools.js'));
 
+// The stubbed downloads are fake bytes, so pinned versions (whose checksum
+// is enforced even with skipChecksum) are avoided here; checksum behaviour
+// is covered by test/tools-checksum.test.js.
+const FAKE = { tlaVersion: '0.0.0-smoke', dafnyVersion: '0.0.0-smoke', skipChecksum: true };
+
 try {
   console.log(`tools smoke project: ${project}`);
 
   // ---- 1. fresh install both ----
   console.log('# install both');
-  const r1 = await tools.install(project, { tool: 'all' });
+  const r1 = await tools.install(project, { tool: 'all', ...FAKE });
   check('tla installed', r1.tla.status === 'installed');
   check('dafny installed', r1.dafny.status === 'installed');
   check('tlc wrapper exists', existsSync(path.join(project, '.formal/tools/bin/tlc')));
@@ -96,14 +101,14 @@ try {
 
   // ---- 2. idempotency: re-running install with same version is a no-op ----
   console.log('# idempotent re-install');
-  const r2 = await tools.install(project, { tool: 'tla' });
+  const r2 = await tools.install(project, { tool: 'tla', ...FAKE });
   check('tla re-install reports already-installed', r2.tla.status === 'already-installed');
 
   // ---- 3. version mismatch w/o --force is a refusal ----
   console.log('# version mismatch refusal');
   let refused = false;
   try {
-    await tools.install(project, { tool: 'tla', tlaVersion: '9.9.9' });
+    await tools.install(project, { tool: 'tla', tlaVersion: '9.9.9', skipChecksum: true });
   } catch (e) {
     refused = /already installed/.test(e.message);
   }
@@ -118,7 +123,7 @@ try {
   nextFetchShouldFail = true;
   let rollbackHappened = false;
   try {
-    await tools.install(project, { tool: 'dafny' });
+    await tools.install(project, { tool: 'dafny', ...FAKE });
   } catch {
     rollbackHappened = true;
   }
@@ -134,7 +139,7 @@ try {
 
   // ---- 5. clean install of dafny again ----
   console.log('# recover after failure');
-  const r3 = await tools.install(project, { tool: 'dafny' });
+  const r3 = await tools.install(project, { tool: 'dafny', ...FAKE });
   check('dafny re-installs cleanly', r3.dafny.status === 'installed');
 
   // ---- 6. uninstall removes everything ----

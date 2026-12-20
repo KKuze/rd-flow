@@ -93,6 +93,20 @@ For CI or a pre-merge hook:
 rd-flow gate <name> [<phase>]   # prints JSON; exit 1 if closed (default phase: implement)
 ```
 
+### manifest.yaml schema
+
+`manifest.yaml` carries `schema_version` (currently **2**) and is parsed
+with a real YAML parser and validated on every read. Older manifests
+(no `schema_version`, written by rd-flow before stage 2) are migrated in
+memory and rewritten in the new form on the next update. A manifest from
+a newer rd-flow is refused instead of being downgraded. Hand edits are
+fine; a typo such as an unknown phase or status is reported with the
+file and the offending key.
+
+Updates take a per-spec lock (`manifest.yaml.lock`) and replace the file
+atomically, so checks running in parallel shells cannot drop each other's
+results. A lock left by a crashed process is reclaimed automatically.
+
 ### Timeouts
 
 Defaults (seconds) live in `.formal/config.json` and survive `rd-flow init`:
@@ -165,6 +179,8 @@ rd-flow tools install                # both tools, default versions
 rd-flow tools install --tool tla
 rd-flow tools install --tool dafny --dafny-version 4.9.1
 rd-flow tools install --force        # overwrite an existing install
+rd-flow tools install --tool tla --tla-version 1.8.0 --sha256 <hex>
+rd-flow tools install --tool tla --tla-version 1.8.0 --skip-checksum
 rd-flow tools status                 # JSON status of both tools
 rd-flow tools uninstall              # remove what we wrote, untouched if nothing tracked
 rd-flow tools uninstall --tool tla
@@ -181,6 +197,18 @@ Properties:
 - **Transactional.** Any failure during install rolls back every file or
   directory we created in that call. The install log (`install-log.json`)
   is only updated on success.
+- **Checksum-verified.** Every download is SHA-256 checked before it is
+  used; a mismatch rolls the install back. The expected value comes from,
+  in order: `--sha256` (must agree with a pin if one exists), a checksum
+  pinned in `src/services/tools.js`, the digest GitHub publishes for the
+  release asset, or — only with `--skip-checksum` — nothing. Versions with
+  none of these are refused. `install-log.json` records `sha256` and
+  `checksum_source` (`pinned | user | github-digest | unverified`).
+- **Reproducible defaults.** TLA+ defaults to **1.7.4** (TLC 2.19).
+  Upstream's `v1.8.0` tag is re-uploaded by every nightly build, so the
+  same version number yields different jars over time; it can still be
+  installed with `--sha256` or via its GitHub digest. Dafny defaults to
+  4.9.1. Both defaults have pinned checksums for every supported platform.
 - **Java / .NET prerequisites.** TLA+ needs Java on PATH (`brew install
   openjdk`). Recent Dafny self-contained builds ship the .NET runtime;
   the installer warns if `dotnet` is missing but does not block.
