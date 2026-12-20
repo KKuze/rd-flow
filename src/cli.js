@@ -33,6 +33,8 @@ Usage:
   rd-flow tools install   [--tool tla|dafny|all] [--force]
                           [--tla-version <v>] [--dafny-version <v>]
                           [--dafny-platform <id>]
+                          [--sha256 <hex>] [--skip-checksum]
+                          (downloads are SHA-256 verified; --sha256 needs --tool tla|dafny)
   rd-flow tools uninstall [--tool tla|dafny|all]
   rd-flow tools status
   rd-flow help
@@ -166,8 +168,14 @@ export async function run(argv) {
     case 'tools': {
       if (sub === 'install') {
         const opts = parseFlags(rest);
+        const tool = typeof opts.tool === 'string' ? opts.tool : 'all';
+        const sha256 = flagValue(opts.sha256);
+        if (sha256 && tool === 'all') throw new Error('tools install: --sha256 applies to one tool; add --tool tla|dafny');
         const result = await tools.install(cwd, {
-          tool: typeof opts.tool === 'string' ? opts.tool : 'all',
+          tool,
+          tlaSha256: tool === 'tla' ? sha256 : undefined,
+          dafnySha256: tool === 'dafny' ? sha256 : undefined,
+          skipChecksum: !!opts['skip-checksum'],
           force: !!opts.force,
           tlaVersion: typeof opts['tla-version'] === 'string' ? opts['tla-version'] : undefined,
           dafnyVersion: typeof opts['dafny-version'] === 'string' ? opts['dafny-version'] : undefined,
