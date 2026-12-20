@@ -16,9 +16,9 @@ import { ensureDir, exists, writeFileSafe } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
 import { resolveTool } from './tools.js';
 import { toModuleName } from '../utils/names.js';
-import { runProcess } from './runner.js';
+import { redactPaths, runProcess } from './runner.js';
 import { timeoutMs } from './config.js';
-import { enforceGate, inputsHash, recordOverride } from './integrity.js';
+import { autoAdvance, enforceGate, inputsHash, recordOverride } from './integrity.js';
 
 // Targets accepted by `dafny build -t:<target>`. Kept explicit so the CLI
 // can fail fast on typos before spawning dafny.
@@ -79,7 +79,7 @@ export function runVerify(projectRoot, name, { timeout } = {}) {
 
   writeFileSafe(
     p.dafny.report,
-    renderProofReport({ name, stamp, verdict, run }),
+    renderProofReport({ name, stamp, verdict, run: redacted(run, projectRoot) }),
     { overwrite: true },
   );
 
@@ -94,9 +94,10 @@ export function runVerify(projectRoot, name, { timeout } = {}) {
       inputs_hash: hash,
     };
     if (verdict.status === 'verified') {
-      // Build is optional but recommended; we park the spec there.
-      m.current_phase = 'dafny-build';
-      m.next_action = `Optional: \`rd-flow dafny build ${name} --target <lang>\`. Or skip to \`rd-flow impl scaffold ${name}\`.`;
+      // Build is optional but recommended; we park the spec there — but only
+      // through an open gate (TLA+ must be fresh too).
+      autoAdvance(projectRoot, name, m, 'dafny-build',
+        `Optional: \`rd-flow dafny build ${name} --target <lang>\`. Or skip to \`rd-flow impl scaffold ${name}\`.`);
     } else if (verdict.status === 'skipped') {
       m.next_action = 'Install Dafny (`rd-flow tools install --tool dafny`) and re-run `rd-flow dafny verify`.';
     } else {
@@ -133,7 +134,7 @@ export function runBuild(projectRoot, name, { target, timeout, force = false } =
 
   writeFileSafe(
     p.dafny.buildReport,
-    renderBuildReport({ name, target, stamp, outDir, artefacts, verdict, run }),
+    renderBuildReport({ name, target, stamp, outDir: path.relative(projectRoot, outDir), artefacts, verdict, run: redacted(run, projectRoot) }),
     { overwrite: true },
   );
 
@@ -150,8 +151,9 @@ export function runBuild(projectRoot, name, { target, timeout, force = false } =
       inputs_hash: hash,
     };
     if (verdict.status === 'built') {
-      m.current_phase = 'implement';
-      m.next_action = `Run \`rd-flow impl scaffold ${name}\` and consume ${path.relative(projectRoot, outDir)} from the implementation.`;
+      // A forced build (closed gate) must not carry the spec into implement.
+      autoAdvance(projectRoot, name, m, 'implement',
+        `Run \`rd-flow impl scaffold ${name}\` and consume ${path.relative(projectRoot, outDir)} from the implementation.`);
     } else if (verdict.status === 'skipped') {
       m.next_action = 'Install Dafny (`rd-flow tools install --tool dafny`) and re-run `rd-flow dafny build`.';
     } else {
@@ -199,6 +201,10 @@ export function interpretDafnyBuild(run, target, fileCount) {
   }
   if (run.exitCode === 4) return { status: 'failed', summary: `verification errors during build (${target})` };
   return { status: 'failed', summary: describeExit(run, out) };
+}
+
+function redacted(run, projectRoot) {
+  return { ...run, stdout: redactPaths(run.stdout, projectRoot), stderr: redactPaths(run.stderr, projectRoot) };
 }
 
 function commonVerdict(run) {

@@ -124,7 +124,10 @@ try {
   check('per-target output dir exists', existsSync(outDir));
   const manifest4 = readFileSync(path.join(project, `.formal/specs/${SPEC}/manifest.yaml`), 'utf8');
   check('manifest dafny_build = built', /dafny_build: built/.test(manifest4));
-  check('manifest current_phase advanced to implement', /current_phase: implement/.test(manifest4));
+  // Forced build with TLA+/Dafny unchecked: built, but the implement gate is
+  // closed, so the phase must not advance (.formal/specs/phase-gates, CE 3).
+  check('forced build does not advance to implement', !/current_phase: implement/.test(manifest4));
+  check('next_action explains the closed gate', /gate for 'implement' is closed/.test(manifest4));
 
   // --- 5. Re-building a different target keeps the old one and adds new.
   console.log('# second target run');
