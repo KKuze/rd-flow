@@ -100,3 +100,36 @@ test('happy path: automatic transitions still advance through open gates', () =>
   dafny.runBuild(root, SPEC, { target: 'py' });
   assert.equal(assertEntrySound().current_phase, 'implement');
 });
+
+test('finding D1: a build of an outdated spec.dfy does not advance to implement', async () => {
+  const { autoAdvance, inputsHash } = await import('../src/services/integrity.js');
+  const { specPaths } = await import('../src/services/paths.js');
+  fakeTool('tlc', TLC_PASS);
+  fakeTool('dafny', DAFNY_OK);
+  tla.runCheck(root, SPEC);
+  dafny.scaffold(root, SPEC);
+  const staleHash = inputsHash(root, SPEC, 'dafny'); // build "started" on this spec.dfy
+  fs.appendFileSync(specPaths(root, SPEC).dafny.spec, '\n// edited during build\n');
+  dafny.runVerify(root, SPEC); // the new spec.dfy verifies: tla + dafny fresh
+  const m = readManifest(root, SPEC);
+  m.checks.dafny_build = { status: 'built', last_run: null, summary: '', target: 'py', inputs_hash: staleHash };
+  const before = m.current_phase;
+  const gate = autoAdvance(root, SPEC, m, 'implement', 'next', 'dafny_build');
+  assert.equal(gate.ok, false);
+  assert.equal(m.current_phase, before);
+  assert.match(gate.unmet.join('\n'), /dafny_build result is not fresh/);
+});
+
+test('finding D2: re-running an upstream check never moves the phase backwards', () => {
+  fakeTool('tlc', TLC_PASS);
+  fakeTool('dafny', DAFNY_OK);
+  tla.runCheck(root, SPEC);
+  dafny.scaffold(root, SPEC);
+  dafny.runVerify(root, SPEC);
+  dafny.runBuild(root, SPEC, { target: 'py' });
+  assert.equal(readManifest(root, SPEC).current_phase, 'implement');
+  tla.runCheck(root, SPEC); // TLC again, e.g. after a model tweak
+  const m = assertEntrySound();
+  assert.equal(m.current_phase, 'implement');
+  assert.match(m.next_action, /staying in 'implement'/);
+});

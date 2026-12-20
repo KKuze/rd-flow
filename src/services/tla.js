@@ -83,7 +83,7 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
     if (verdict.status === 'passed') {
       // Gate re-evaluated against the files *now*: if the model was edited
       // while TLC ran, the result is already stale and the phase must not move.
-      autoAdvance(projectRoot, name, m, 'dafny-refine', `Run \`rd-flow dafny scaffold ${name}\` to begin refinement.`);
+      autoAdvance(projectRoot, name, m, 'dafny-refine', `Run \`rd-flow dafny scaffold ${name}\` to begin refinement.`, 'tla');
     } else if (verdict.status === 'skipped') {
       m.next_action = 'Install TLC (`rd-flow tools install --tool tla`) and re-run `rd-flow tla check`.';
     } else {
