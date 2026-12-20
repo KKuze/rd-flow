@@ -11,6 +11,8 @@
 // output; the other kinds are never treated as success.
 
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 
 // TLC in particular can be extremely chatty. Node's default spawnSync buffer
 // (1 MiB) would raise ENOBUFS and lose the verdict, so we raise it.
@@ -48,4 +50,27 @@ export function runProcess(cmd, args, { timeoutMs, cwd } = {}) {
   // 127 = "command not found" from the bash wrappers in .formal/tools/bin.
   if (r.status === 127) return { ...base, kind: 'missing', message: `${cmd} could not exec its target (exit 127)` };
   return { ...base, kind: 'exited', message: '' };
+}
+
+// Reports are committed alongside specs, so strip machine-specific absolute
+// paths (project root, temp dirs, home dir) from captured tool output.
+export function redactPaths(text, projectRoot) {
+  if (!text) return text;
+  const tmp = os.tmpdir();
+  const pairs = [
+    [projectRoot, '.'],
+    [safeRealpath(projectRoot), '.'],
+    [safeRealpath(tmp), '$TMPDIR'],
+    [tmp, '$TMPDIR'],
+    [os.homedir(), '~'],
+  ].filter(([from]) => from && from.length > 1);
+  // Longest first so a project inside $HOME becomes '.', not '~/...'.
+  pairs.sort((a, b) => b[0].length - a[0].length);
+  let out = text;
+  for (const [from, to] of pairs) out = out.split(from).join(to);
+  return out;
+}
+
+function safeRealpath(p) {
+  try { return fs.realpathSync(p); } catch { return null; }
 }

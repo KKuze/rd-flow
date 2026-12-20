@@ -18,9 +18,9 @@ import { ensureDir, exists, writeFileSafe } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
 import { resolveTool } from './tools.js';
 import { toModuleName } from '../utils/names.js';
-import { runProcess } from './runner.js';
+import { redactPaths, runProcess } from './runner.js';
 import { timeoutMs } from './config.js';
-import { inputsHash } from './integrity.js';
+import { autoAdvance, inputsHash } from './integrity.js';
 
 // TLC's EC.ExitStatus violation codes.
 const TLC_VIOLATION = {
@@ -66,7 +66,7 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
 
   writeFileSafe(
     p.tla.report,
-    renderReport({ name, stamp, verdict, run }),
+    renderReport({ name, stamp, verdict, run: { ...run, stdout: redactPaths(run.stdout, projectRoot), stderr: redactPaths(run.stderr, projectRoot) } }),
     { overwrite: true },
   );
 
@@ -81,8 +81,9 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
       inputs_hash: hash,
     };
     if (verdict.status === 'passed') {
-      m.current_phase = 'dafny-refine';
-      m.next_action = `Run \`rd-flow dafny scaffold ${name}\` to begin refinement.`;
+      // Gate re-evaluated against the files *now*: if the model was edited
+      // while TLC ran, the result is already stale and the phase must not move.
+      autoAdvance(projectRoot, name, m, 'dafny-refine', `Run \`rd-flow dafny scaffold ${name}\` to begin refinement.`);
     } else if (verdict.status === 'skipped') {
       m.next_action = 'Install TLC (`rd-flow tools install --tool tla`) and re-run `rd-flow tla check`.';
     } else {
@@ -100,7 +101,7 @@ function invokeTLC(projectRoot, p, timeout) {
   try {
     return runProcess(
       tlc,
-      ['-metadir', metadir, '-config', path.basename(p.tla.cfg), path.basename(p.tla.model)],
+      ['-metadir', metadir, '-noGenerateSpecTE', '-config', path.basename(p.tla.cfg), path.basename(p.tla.model)],
       { timeoutMs: timeout, cwd: p.tla.dir },
     );
   } finally {

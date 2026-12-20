@@ -169,3 +169,17 @@ test('TLC does not leave a states/ directory in the project', () => {
   assert.equal(fs.existsSync(path.join(root, 'states')), false);
   assert.equal(fs.existsSync(path.join(specPaths(root, SPEC).tla.dir, 'states')), false);
 });
+
+test('reports do not leak absolute local paths', () => {
+  fakeTool('tlc', `echo "Parsing file $PWD/model.tla"; echo "home: $HOME/x"; ${TLC_PASS}`);
+  tla.runCheck(root, SPEC);
+  const report = fs.readFileSync(specPaths(root, SPEC).tla.report, 'utf8');
+  assert.match(report, /Parsing file \.\/\.formal\/specs\/demo\/tla\/model\.tla/);
+  assert.match(report, /home: ~\/x/);
+  assert.equal(report.includes(os.homedir()), false);
+});
+
+test('TLC is told not to write trace-exploration specs into the spec dir', () => {
+  fakeTool('tlc', `[[ " $* " == *" -noGenerateSpecTE "* ]] || { echo "missing flag" >&2; exit 1; }; ${TLC_PASS}`);
+  assert.equal(tla.runCheck(root, SPEC).status, 'passed');
+});

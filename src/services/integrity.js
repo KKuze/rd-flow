@@ -102,6 +102,24 @@ export function enforceGate(projectRoot, name, phase, manifest, { force = false 
   return { ...gate, overridden: true };
 }
 
+// Automatic transition after a check succeeds (TLC pass, Dafny verified,
+// build done). Must obey the same gate as an explicit transition — see
+// .formal/specs/phase-gates (INV3 EntrySound): without this, `dafny verify`
+// passing on an unchecked TLA+ model silently moved the spec to dafny-build.
+// Call inside an updateManifest mutator *after* recording the new verdict.
+export function autoAdvance(projectRoot, name, manifest, target, nextAction) {
+  const gate = evaluateGate(projectRoot, name, target, manifest);
+  if (gate.ok) {
+    manifest.current_phase = target;
+    manifest.next_action = nextAction;
+  } else {
+    manifest.next_action =
+      `Check succeeded, but staying in '${manifest.current_phase}': gate for '${target}' is closed ` +
+      `(${gate.unmet.join('; ')}).`;
+  }
+  return gate;
+}
+
 export function recordOverride(manifest, gate) {
   if (!gate.overridden) return;
   if (!Array.isArray(manifest.overrides)) manifest.overrides = [];
