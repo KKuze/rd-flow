@@ -1,3 +1,4 @@
+schema_version: 2
 spec: {{spec_name}}
 current_phase: discovery
 artifacts:
@@ -29,4 +30,5 @@ checks:
     last_run: null
     summary: ""
 blockers: []
+overrides: []
 next_action: "Fill in requirements.md, then run `rd-flow tla scaffold`."

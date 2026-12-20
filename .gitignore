@@ -6,3 +6,7 @@ node_modules/
 .formal/tools/
 .formal/settings/
 .claude/skills/
+
+# transient: manifest lock / atomic-write temp files
+.formal/specs/**/*.lock
+.formal/specs/**/.*.tmp
