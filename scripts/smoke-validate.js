@@ -34,12 +34,17 @@ function run(args) {
 }
 
 // Fake tools that always succeed — enough for the gates to turn green.
+// They print the lines rd-flow requires before it credits a pass.
+const FAKE_OUTPUT = {
+  tlc: 'echo "Model checking completed. No error has been found."',
+  dafny: 'echo "Dafny program verifier finished with 1 verified, 0 errors"',
+};
 function installFakeTools() {
   const bin = path.join(project, '.formal', 'tools', 'bin');
   mkdirSync(bin, { recursive: true });
   for (const name of ['tlc', 'dafny']) {
     const wrapper = path.join(bin, name);
-    writeFileSync(wrapper, '#!/usr/bin/env bash\nexit 0\n');
+    writeFileSync(wrapper, `#!/usr/bin/env bash\n${FAKE_OUTPUT[name]}\nexit 0\n`);
     chmodSync(wrapper, 0o755);
   }
 }
@@ -82,8 +87,9 @@ try {
   // --- 2. Scaffolded but unchecked: gates block.
   console.log('# scaffolded, unchecked → gates block');
   run(['tla', 'scaffold', SPEC]);
-  run(['dafny', 'scaffold', SPEC]);
-  run(['impl', 'scaffold', SPEC]);
+  // Gates are closed (nothing checked yet); force past them to reach validate.
+  run(['dafny', 'scaffold', SPEC, '--force']);
+  run(['impl', 'scaffold', SPEC, '--force']);
   run(['validate', SPEC]);
   check('tla gate reported', /TLA\+ check is 'pending'/.test(report()));
   check('dafny gate reported', /Dafny verification is 'pending'/.test(report()));
@@ -149,18 +155,25 @@ try {
   run(['validate', SPEC]);
   check('escape reported', /escapes the spec directory/.test(report()));
 
-  // --- 10. A check that pre-dates its artefact is stale.
+  // --- 10. Editing a checked artefact makes its check stale.
   console.log('# stale check → blocked');
   writeMapping([['tla/model.tla::Inv', 'src/ledger.js:1', '']]);
-  const future = new Date(Date.now() + 60_000);
-  utimesSync(path.join(specDir, 'tla', 'model.tla'), future, future);
+  const model = path.join(specDir, 'tla', 'model.tla');
+  writeFileSync(model, readFileSync(model, 'utf8') + '\n\\* edited after check\n');
   run(['validate', SPEC]);
-  check('staleness reported', /TLA\+ check pre-dates model\.tla/.test(report()));
+  check('staleness reported', /TLA\+ check is stale/.test(report()));
+
+  // --- 10b. Touching mtime without changing content is NOT staleness.
+  console.log('# mtime-only change → still fresh');
+  run(['tla', 'check', SPEC]);
+  const future = new Date(Date.now() + 60_000);
+  utimesSync(model, future, future);
+  run(['validate', SPEC, '--no-advance']);
+  check('mtime bump does not block', /Status: \*\*passed\*\*/.test(report()));
 
   // --- 11. --no-advance leaves current_phase alone.
   console.log('# --no-advance');
   run(['advance', SPEC, 'implement']);
-  utimesSync(path.join(specDir, 'tla', 'model.tla'), new Date(0), new Date(0));
   const r11 = run(['validate', SPEC, '--no-advance']);
   check('validate exits 0', r11.ok);
   check('report shows passed', /Status: \*\*passed\*\*/.test(report()));

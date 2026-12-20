@@ -1,20 +1,39 @@
 // TLA+ scaffolding + check runner.
 //
-// `runCheck` is intentionally tolerant: if `tlc` isn't on PATH, we still
-// produce a structured report and update the manifest. This lets the
-// workflow proceed in environments without TLA+ installed while keeping
-// the integration surface unchanged.
+// Verdicts are derived from TLC's exit code *and* its output; a run only
+// counts as `passed` when TLC exits 0 and reports a completed model check.
+//
+//   passed   — "Model checking completed. No error has been found."
+//   failed   — a property was violated (TLC exit codes 10–14)
+//   error    — spec/config parse error, crash, or unexpected output
+//   timeout  — exceeded the configured timeout
+//   skipped  — tlc not installed (the phase is *incomplete*, not passed)
 
-import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { specPaths } from './paths.js';
 import { writeRendered } from './templates.js';
 import { ensureDir, exists, writeFileSafe } from '../utils/fs.js';
-import { updateManifest } from './status.js';
+import { readManifest, updateManifest } from './status.js';
 import { resolveTool } from './tools.js';
 import { toModuleName } from '../utils/names.js';
+import { runProcess } from './runner.js';
+import { timeoutMs } from './config.js';
+import { inputsHash } from './integrity.js';
+
+// TLC's EC.ExitStatus violation codes.
+const TLC_VIOLATION = {
+  10: 'assumption violated',
+  11: 'deadlock reached',
+  12: 'safety property violated',
+  13: 'liveness property violated',
+  14: 'assertion failed',
+};
 
 export function scaffold(projectRoot, name) {
   const p = specPaths(projectRoot, name);
+  if (!readManifest(projectRoot, name)) throw new Error(`spec '${name}' not found`);
   ensureDir(p.tla.dir);
   const vars = { spec_name: name, module_name: toModuleName(name) };
   writeRendered(p.tla.model, 'tla/model.tla', vars);
@@ -30,77 +49,128 @@ export function scaffold(projectRoot, name) {
   return p.tla;
 }
 
-export function runCheck(projectRoot, name) {
+export function runCheck(projectRoot, name, { timeout } = {}) {
   const p = specPaths(projectRoot, name);
   if (!exists(p.tla.model)) {
     throw new Error(`TLA+ model not scaffolded — run \`rd-flow tla scaffold ${name}\``);
   }
+  if (!exists(p.tla.cfg)) {
+    throw new Error(`TLA+ config missing at ${p.tla.cfg}`);
+  }
 
-  const result = invokeTLC(projectRoot, p.tla.model, p.tla.cfg);
+  // Hash *before* running so an edit during a long check can't be credited.
+  const hash = inputsHash(projectRoot, name, 'tla');
+  const run = invokeTLC(projectRoot, p, timeoutMs(projectRoot, 'tla', timeout));
+  const verdict = interpretTlc(run);
   const stamp = new Date().toISOString();
-  const status = result.ok ? 'passed' : (result.skipped ? 'skipped' : 'failed');
-  const summary = result.summary;
 
   writeFileSafe(
     p.tla.report,
-    renderReport({ name, status, summary, stamp, stdout: result.stdout, stderr: result.stderr }),
+    renderReport({ name, stamp, verdict, run }),
     { overwrite: true },
   );
 
   updateManifest(projectRoot, name, (m) => {
-    m.artifacts.tla_check = status === 'passed' ? 'passed' : (status === 'skipped' ? 'skipped' : 'failed');
-    m.checks.tla = { status, last_run: stamp, summary };
-    if (status === 'passed') {
+    m.artifacts.tla_check = verdict.status;
+    m.checks.tla = {
+      status: verdict.status,
+      last_run: stamp,
+      summary: verdict.summary,
+      exit_code: run.exitCode,
+      duration_ms: run.durationMs,
+      inputs_hash: hash,
+    };
+    if (verdict.status === 'passed') {
       m.current_phase = 'dafny-refine';
       m.next_action = `Run \`rd-flow dafny scaffold ${name}\` to begin refinement.`;
-    } else if (status === 'failed') {
-      m.next_action = `Fix TLA+ model; see ${p.tla.report}`;
+    } else if (verdict.status === 'skipped') {
+      m.next_action = 'Install TLC (`rd-flow tools install --tool tla`) and re-run `rd-flow tla check`.';
+    } else {
+      m.next_action = `TLA+ check ${verdict.status}: ${verdict.summary}. See ${path.relative(projectRoot, p.tla.report)}`;
     }
   });
-  return { status, summary, report: p.tla.report };
+  return { ...verdict, report: p.tla.report };
 }
 
-function invokeTLC(projectRoot, modelPath, cfgPath) {
+function invokeTLC(projectRoot, p, timeout) {
   // Prefer the project-local install at .formal/tools/bin/tlc; fall back to PATH.
   const tlc = resolveTool(projectRoot, 'tlc');
-  const probe = spawnSync(tlc, ['-h'], { encoding: 'utf8' });
-  if (probe.error && probe.error.code === 'ENOENT') {
+  // TLC writes a `states/` directory into its metadir; keep it out of the repo.
+  const metadir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-flow-tlc-'));
+  try {
+    return runProcess(
+      tlc,
+      ['-metadir', metadir, '-config', path.basename(p.tla.cfg), path.basename(p.tla.model)],
+      { timeoutMs: timeout, cwd: p.tla.dir },
+    );
+  } finally {
+    fs.rmSync(metadir, { recursive: true, force: true });
+  }
+}
+
+// Pure: map a runProcess result to { status, summary, stats }.
+export function interpretTlc(run) {
+  if (run.kind === 'missing') {
+    return { status: 'skipped', summary: 'tlc not found — run `rd-flow tools install --tool tla`', stats: null };
+  }
+  if (run.kind === 'timeout') return { status: 'timeout', summary: `tlc ${run.message}`, stats: null };
+  if (run.kind === 'error') return { status: 'error', summary: `tlc ${run.message}`, stats: null };
+
+  const out = `${run.stdout}\n${run.stderr}`;
+  const stats = parseTlcStats(out);
+  const statsText = stats ? ` (${stats.generated} states generated, ${stats.distinct} distinct)` : '';
+  const firstError = (out.match(/^Error: (.+)$/m) || [])[1];
+
+  if (run.exitCode === 0) {
+    if (/Model checking completed\. No error has been found\./.test(out)) {
+      return { status: 'passed', summary: `no error found${statsText}`, stats };
+    }
+    return { status: 'error', summary: 'tlc exited 0 but did not report a completed model check', stats };
+  }
+  if (TLC_VIOLATION[run.exitCode]) {
     return {
-      ok: false,
-      skipped: true,
-      summary: 'tlc not found — run `rd-flow tools install --tool tla`',
-      stdout: '',
-      stderr: 'TLA+ tools not installed',
+      status: 'failed',
+      summary: `${TLC_VIOLATION[run.exitCode]}${firstError ? `: ${firstError}` : ''}${statsText}`,
+      stats,
     };
   }
-  const run = spawnSync(tlc, ['-config', cfgPath, modelPath], { encoding: 'utf8', timeout: 120_000 });
   return {
-    ok: run.status === 0,
-    skipped: false,
-    summary: run.status === 0 ? 'tlc reported success' : `tlc exited with status ${run.status}`,
-    stdout: run.stdout || '',
-    stderr: run.stderr || '',
+    status: 'error',
+    summary: `tlc exited with status ${run.exitCode}${firstError ? `: ${firstError}` : ''}`,
+    stats,
   };
 }
 
-function renderReport({ name, status, summary, stamp, stdout, stderr }) {
+function parseTlcStats(out) {
+  // Last occurrence wins — TLC prints progress lines before the final tally.
+  const re = /([\d,]+) states generated(?: \([^)]*\))?, ([\d,]+) distinct states found/g;
+  let m;
+  let last = null;
+  while ((m = re.exec(out))) last = m;
+  if (!last) return null;
+  const n = (s) => Number(s.replace(/,/g, ''));
+  return { generated: n(last[1]), distinct: n(last[2]) };
+}
+
+function renderReport({ name, stamp, verdict, run }) {
   return [
     `# TLA+ Check Report — ${name}`,
     '',
-    `- Status: **${status}**`,
+    `- Status: **${verdict.status}**`,
     `- Last run: ${stamp}`,
-    `- Summary: ${summary}`,
+    `- Summary: ${verdict.summary}`,
+    `- Exit code: ${run.exitCode ?? '(none)'}`,
+    `- Duration: ${(run.durationMs / 1000).toFixed(1)}s`,
     '',
     '## stdout',
     '```',
-    stdout || '(empty)',
+    run.stdout || '(empty)',
     '```',
     '',
     '## stderr',
     '```',
-    stderr || '(empty)',
+    run.stderr || '(empty)',
     '```',
     '',
   ].join('\n');
 }
-

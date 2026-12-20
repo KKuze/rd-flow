@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PACKAGE_ROOT, PKG_TEMPLATES, PKG_RULES, PKG_SKILLS, projectPaths } from '../services/paths.js';
 import { ensureDir, copyTree, writeFileSafe } from '../utils/fs.js';
-import { info, step } from '../utils/log.js';
+import { info, step, warn } from '../utils/log.js';
+import { DEFAULT_TIMEOUTS } from '../services/config.js';
 
 export function install(projectRoot, { force = false, agent = 'claude-code' } = {}) {
   const p = projectPaths(projectRoot);
@@ -38,8 +39,12 @@ export function install(projectRoot, { force = false, agent = 'claude-code' } = 
   const sResults = copyTree(PKG_SKILLS, p.claudeSkills, { overwrite: force });
   step(`skills (${agent}): ${sResults.filter((r) => r.written).length}/${sResults.length} written`);
 
-  // 5. Config
+  // 5. Config — bookkeeping keys are refreshed; user-owned keys (e.g.
+  // `timeouts`) survive re-installs.
+  const existing = readExistingConfig(p.config);
   const config = {
+    ...existing,
+    timeouts: { ...DEFAULT_TIMEOUTS, ...(existing.timeouts || {}) },
     rd_flow_version: readPkgVersion(),
     installed_at: new Date().toISOString(),
     agent,
@@ -56,6 +61,16 @@ export function install(projectRoot, { force = false, agent = 'claude-code' } = 
 
   info('install complete');
   return p;
+}
+
+function readExistingConfig(file) {
+  if (!fs.existsSync(file)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    warn(`existing ${path.basename(file)} is not valid JSON; replacing it`);
+    return {};
+  }
 }
 
 function readPkgVersion() {

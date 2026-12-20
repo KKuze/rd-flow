@@ -31,7 +31,7 @@ rd-flow init
 rd-flow spec new my-feature --title "My feature" --summary "..."
 rd-flow tla scaffold my-feature
 # edit .formal/specs/my-feature/tla/model.tla
-rd-flow tla check my-feature
+rd-flow tla check my-feature          # must pass before Dafny
 rd-flow dafny scaffold my-feature
 # edit .formal/specs/my-feature/dafny/spec.dfy
 rd-flow dafny verify my-feature
@@ -41,12 +41,26 @@ rd-flow impl scaffold my-feature
 # edit .formal/specs/my-feature/implementation/mapping.md
 rd-flow validate my-feature
 rd-flow status my-feature
+rd-flow gate my-feature                # CI-friendly: exit 1 if not ready to implement
 ```
 
-If `tlc` / `dafny` aren't installed, the runners record a `skipped`
-status — the workflow still proceeds without crashing. `rd-flow validate`
-treats `skipped` as "phase incomplete", so a spec cannot close on the back
-of checks that never ran.
+Forward steps are **gated**: you can't scaffold Dafny until TLC passes,
+or implement until Dafny verifies, and editing a checked file makes its
+result stale until re-run. `--force` overrides a gate and records it in
+`manifest.overrides`. If `tlc` / `dafny` aren't installed, the runners
+record `skipped`, which never opens a gate. `rd-flow validate` closes the
+spec only when every check is passing and fresh and `mapping.md` resolves.
+See `docs/workflow.md`.
+
+## Tests
+
+```bash
+npm test                # unit + integration (node:test, no toolchain needed)
+npm run smoke           # CLI end-to-end
+npm run smoke:build
+npm run smoke:tools
+npm run smoke:validate
+```
 
 ## Layout
 

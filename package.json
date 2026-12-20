@@ -20,6 +20,7 @@
   ],
   "scripts": {
     "start": "node bin/rd-flow.js",
+    "test": "node --test test/*.test.js",
     "smoke": "node scripts/smoke.js",
     "smoke:tools": "node scripts/smoke-tools.js",
     "smoke:build": "node scripts/smoke-build.js",

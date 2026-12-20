@@ -48,7 +48,7 @@ exit 1
 # Minimal stand-in for dafny. Recognises --version, verify, build.
 case "$1" in
   --version) echo "fake-dafny 0.0.0"; exit 0 ;;
-  verify) exit 0 ;;
+  verify) echo "Dafny program verifier finished with 1 verified, 0 errors"; exit 0 ;;
   build)
     shift
     target=""; out=""
@@ -88,12 +88,12 @@ try {
   // Bootstrap workspace.
   run(['init']);
   run(['spec', 'new', SPEC, '--title', 'Build smoke', '--summary', 'covers dafny build']);
-  run(['dafny', 'scaffold', SPEC]);
+  run(['dafny', 'scaffold', SPEC, '--force']);
 
   // --- 1. Missing dafny: build records `skipped` and does not crash.
   console.log('# missing dafny → skipped');
   installFakeDafny('gone');
-  const r1 = runAllow(['dafny', 'build', SPEC, '--target', 'py']);
+  const r1 = runAllow(['dafny', 'build', SPEC, '--target', 'py', '--force']);
   check('command exits 0 even when tool missing', r1.ok);
   const report1 = readFileSync(path.join(project, `.formal/specs/${SPEC}/dafny/build-report.md`), 'utf8');
   check('report shows skipped', /Status: \*\*skipped\*\*/.test(report1));
@@ -115,7 +115,7 @@ try {
   // --- 4. Happy path with fake dafny: build → built, output dir populated.
   console.log('# happy path');
   installFakeDafny('ok');
-  const r4 = runAllow(['dafny', 'build', SPEC, '--target', 'py']);
+  const r4 = runAllow(['dafny', 'build', SPEC, '--target', 'py', '--force']);
   check('build exits 0', r4.ok);
   const report4 = readFileSync(path.join(project, `.formal/specs/${SPEC}/dafny/build-report.md`), 'utf8');
   check('report shows built', /Status: \*\*built\*\*/.test(report4));
@@ -128,7 +128,7 @@ try {
 
   // --- 5. Re-building a different target keeps the old one and adds new.
   console.log('# second target run');
-  const r5 = runAllow(['dafny', 'build', SPEC, '--target', 'go']);
+  const r5 = runAllow(['dafny', 'build', SPEC, '--target', 'go', '--force']);
   check('second build exits 0', r5.ok);
   check('first target dir still exists', existsSync(path.join(project, `.formal/specs/${SPEC}/dafny/out/py`)));
   check('new target dir exists', existsSync(path.join(project, `.formal/specs/${SPEC}/dafny/out/go`)));
@@ -136,9 +136,9 @@ try {
   // --- 6. Failing build records `failed`, does not advance phase to implement.
   console.log('# build failure');
   // Roll back: pretend dafny verify already happened so we are at dafny-build phase.
-  execSync(`node ${BIN} advance ${SPEC} dafny-build`, { cwd: project });
+  execSync(`node ${BIN} advance ${SPEC} dafny-build --force`, { cwd: project });
   installFakeDafny('fail');
-  const r6 = runAllow(['dafny', 'build', SPEC, '--target', 'py']);
+  const r6 = runAllow(['dafny', 'build', SPEC, '--target', 'py', '--force']);
   check('build command itself exits 0 (failure is recorded in report)', r6.ok);
   const report6 = readFileSync(path.join(project, `.formal/specs/${SPEC}/dafny/build-report.md`), 'utf8');
   check('report shows failed', /Status: \*\*failed\*\*/.test(report6));

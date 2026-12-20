@@ -11,7 +11,7 @@ import * as dafny from './services/dafny.js';
 import * as impl from './services/implementation.js';
 import * as validate from './services/validate.js';
 import * as tools from './services/tools.js';
-import { info, error } from './utils/log.js';
+import { info, warn, error } from './utils/log.js';
 
 const HELP = `rd-flow — refinement-driven workflow scaffold
 
@@ -21,13 +21,15 @@ Usage:
   rd-flow spec list
   rd-flow status [<name>]
   rd-flow tla scaffold <name>
-  rd-flow tla check <name>
-  rd-flow dafny scaffold <name>
-  rd-flow dafny verify <name>
+  rd-flow tla check <name> [--timeout <sec>]
+  rd-flow dafny scaffold <name> [--force]
+  rd-flow dafny verify <name> [--timeout <sec>]
   rd-flow dafny build <name> --target cs|java|go|js|py|cpp|rs
-  rd-flow impl scaffold <name>
+                      [--timeout <sec>] [--force]
+  rd-flow impl scaffold <name> [--force]
   rd-flow validate <name> [--strict] [--no-advance] [--json]
-  rd-flow advance <name> <phase>
+  rd-flow advance <name> <phase> [--force]
+  rd-flow gate <name> [<phase>]      (exit 1 if the gate is closed; default phase: implement)
   rd-flow tools install   [--tool tla|dafny|all] [--force]
                           [--tla-version <v>] [--dafny-version <v>]
                           [--dafny-platform <id>]
@@ -37,6 +39,13 @@ Usage:
 
 Phases: discovery | requirements | tla-model | tla-check |
         dafny-refine | dafny-prove | dafny-build | implement | validate
+
+Gates: entering dafny-refine needs a fresh passing TLA+ check; entering
+dafny-build / implement / validate also needs a fresh Dafny verification.
+--force overrides a closed gate and records it in manifest.overrides.
+
+Check verdicts: passed|verified|built, failed, error, timeout, skipped.
+Only the first group counts as success.
 `;
 
 export async function run(argv) {
@@ -84,24 +93,33 @@ export async function run(argv) {
         return;
       }
       if (sub === 'check') {
-        ensureName(rest[0], 'tla check');
-        const r = tla.runCheck(cwd, rest[0]);
-        info(`TLA+ check status: ${r.status} — see ${path.relative(cwd, r.report)}`);
+        const [name, ...flagArgs] = rest;
+        ensureName(name, 'tla check');
+        const opts = parseFlags(flagArgs);
+        const r = tla.runCheck(cwd, name, { timeout: flagValue(opts.timeout) });
+        info(`TLA+ check status: ${r.status} — ${r.summary}`);
+        info(`report: ${path.relative(cwd, r.report)}`);
         return;
       }
       throw new Error(`unknown subcommand: tla ${sub}`);
     }
     case 'dafny': {
       if (sub === 'scaffold') {
-        ensureName(rest[0], 'dafny scaffold');
-        dafny.scaffold(cwd, rest[0]);
-        info(`Dafny scaffold materialised for '${rest[0]}'`);
+        const [name, ...flagArgs] = rest;
+        ensureName(name, 'dafny scaffold');
+        const opts = parseFlags(flagArgs);
+        const r = dafny.scaffold(cwd, name, { force: !!opts.force });
+        reportOverride(r.gate);
+        info(`Dafny scaffold materialised for '${name}'`);
         return;
       }
       if (sub === 'verify') {
-        ensureName(rest[0], 'dafny verify');
-        const r = dafny.runVerify(cwd, rest[0]);
-        info(`Dafny verify status: ${r.status} — see ${path.relative(cwd, r.report)}`);
+        const [name, ...flagArgs] = rest;
+        ensureName(name, 'dafny verify');
+        const opts = parseFlags(flagArgs);
+        const r = dafny.runVerify(cwd, name, { timeout: flagValue(opts.timeout) });
+        info(`Dafny verify status: ${r.status} — ${r.summary}`);
+        info(`report: ${path.relative(cwd, r.report)}`);
         return;
       }
       if (sub === 'build') {
@@ -109,8 +127,10 @@ export async function run(argv) {
         ensureName(name, 'dafny build');
         const opts = parseFlags(flagArgs);
         const target = typeof opts.target === 'string' ? opts.target : undefined;
-        const r = dafny.runBuild(cwd, name, { target });
-        info(`Dafny build status: ${r.status} — see ${path.relative(cwd, r.report)}`);
+        const r = dafny.runBuild(cwd, name, { target, timeout: flagValue(opts.timeout), force: !!opts.force });
+        reportOverride(r.gate);
+        info(`Dafny build status: ${r.status} — ${r.summary}`);
+        info(`report: ${path.relative(cwd, r.report)}`);
         if (r.outDir) info(`output: ${path.relative(cwd, r.outDir)}`);
         return;
       }
@@ -118,9 +138,12 @@ export async function run(argv) {
     }
     case 'impl': {
       if (sub === 'scaffold') {
-        ensureName(rest[0], 'impl scaffold');
-        impl.scaffold(cwd, rest[0]);
-        info(`implementation scaffold materialised for '${rest[0]}'`);
+        const [name, ...flagArgs] = rest;
+        ensureName(name, 'impl scaffold');
+        const opts = parseFlags(flagArgs);
+        const r = impl.scaffold(cwd, name, { force: !!opts.force });
+        reportOverride(r.gate);
+        info(`implementation scaffold materialised for '${name}'`);
         return;
       }
       throw new Error(`unknown subcommand: impl ${sub}`);
@@ -168,15 +191,36 @@ export async function run(argv) {
       throw new Error(`unknown subcommand: tools ${sub}`);
     }
     case 'advance': {
-      const [name, phase] = [sub, rest[0]];
-      if (!name || !phase) throw new Error('advance: usage `rd-flow advance <name> <phase>`');
-      workflow.advance(cwd, name, phase);
+      const [name, phase, ...flagArgs] = [sub, ...rest];
+      if (!name || !phase || phase.startsWith('--')) throw new Error('advance: usage `rd-flow advance <name> <phase> [--force]`');
+      const opts = parseFlags(flagArgs);
+      const r = workflow.advance(cwd, name, phase, { force: !!opts.force });
+      reportOverride(r.gate);
       info(`spec '${name}' advanced to '${phase}'`);
+      return;
+    }
+    case 'gate': {
+      const [name, phase] = [sub, rest[0]];
+      ensureName(name, 'gate');
+      const r = workflow.gate(cwd, name, phase && !phase.startsWith('--') ? phase : undefined);
+      process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+      if (!r.ok) process.exitCode = 1;
       return;
     }
     default:
       throw new Error(`unknown command: ${cmd} (run \`rd-flow help\`)`);
   }
+}
+
+function reportOverride(gate) {
+  if (gate?.overridden) {
+    warn(`gate for '${gate.phase}' overridden with --force (recorded in manifest.overrides):`);
+    for (const u of gate.unmet) warn(`  - ${u}`);
+  }
+}
+
+function flagValue(v) {
+  return typeof v === 'string' ? v : undefined;
 }
 
 function ensureName(name, ctx) {

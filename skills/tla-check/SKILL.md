@@ -18,12 +18,29 @@ description: Run TLC against an rd-flow TLA+ model and triage the result. Use on
    rd-flow tla check <name>
    ```
 3. Read the produced `tla/check-report.md`:
-   - `status: passed` → advance phase to `dafny-refine`.
-   - `status: skipped` (no tooling) → tell the user TLC must be installed
-     before this phase can complete; do not advance.
-   - `status: failed` → extract the counter-example, copy a minimal form
-     into `properties.md`, decide whether the model or the requirement is
+   - `passed` → advance phase to `dafny-refine`.
+   - `failed` → a property was violated (invariant, deadlock, liveness,
+     assertion). Extract the counter-example, copy a minimal form into
+     `properties.md`, decide whether the model or the requirement is
      wrong, and loop.
+   - `error` → TLC could not run the model (parse/semantic error, bad
+     config, crash). Fix the `.tla` / `.cfg`; this is *not* a property
+     violation.
+   - `timeout` → the state space is too large for the configured timeout.
+     Shrink constants in `model.cfg` or raise `--timeout <sec>` /
+     `timeouts.tla` in `.formal/config.json`.
+   - `skipped` (no tooling) → tell the user TLC must be installed
+     (`rd-flow tools install --tool tla`); do not advance.
+4. The module name inside `model.tla` must stay `model` (TLC requires it
+   to match the file name).
+
+## Gates and `--force`
+
+rd-flow refuses to move a spec forward while a required check is not
+passing or is **stale** (its input files changed after the last run).
+Never pass `--force` on your own initiative: ask the user first, and only
+after explaining which gate is closed. Overrides are recorded in
+`manifest.overrides`.
 
 ## Handoff
 
