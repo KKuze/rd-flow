@@ -100,5 +100,42 @@ export function toDafny(value, type, translation, rt) {
   }
 }
 
+// Values of the same type that differ from `v` a little: one number up or down,
+// one element less, one component changed. They need not occur in any state.
+export function neighbours(v, type, translation, rt) {
+  const { _dafny, BigNumber, TLA } = rt;
+  const x = prune(type);
+  const inside = (part, t) => neighbours(part, t, translation, rt).slice(0, 2);
+  switch (x.t) {
+    case 'int': return [v.plus(1), v.minus(1)];
+    case 'bool': return [!v];
+    case 'str': return [_dafny.Seq.UnicodeFromString('rd-flow')];
+    case 'mv': return [TLA.ModelValue.create_ModelValue(_dafny.Seq.UnicodeFromString('rd-flow'))];
+    case 'set': {
+      const [first, ...rest] = v.Elements;
+      return first === undefined ? [] : [_dafny.Set.fromElements(...rest), ...inside(first, x.of).slice(0, 1).map((e) => _dafny.Set.fromElements(e, ...rest))];
+    }
+    case 'seq': {
+      const items = Array.from({ length: Number(v.length) }, (_, i) => v[i]);
+      return items.length ? [_dafny.Seq.of(...items.slice(0, -1)), _dafny.Seq.of(...items, items[0]),
+        ...inside(items[0], x.of).slice(0, 1).map((e) => _dafny.Seq.of(e, ...items.slice(1)))] : [];
+    }
+    case 'fun': {
+      const pairs = [...v];
+      if (!pairs.length) return [];
+      const make = (list) => list.reduce((m, [k, e]) => m.update(k, e), _dafny.Map.Empty.slice());
+      const last = pairs[pairs.length - 1];
+      return [...inside(last[1], x.val).map((e) => make([...pairs.slice(0, -1), [last[0], e]])), make(pairs.slice(0, -1))];
+    }
+    case 'rec': {
+      const record = translation.record(x);
+      const fields = record.fields.map((f) => v[`dtor_${mangle(f.field)}`]);
+      const create = rt.Model[mangle(record.name)][`create_${mangle(record.name)}`];
+      return record.fields.flatMap((f, i) => inside(fields[i], x.fields[f.name]).map((e) => create(...fields.with(i, e))));
+    }
+    default: return [];
+  }
+}
+
 // How Dafny's JavaScript back end spells an identifier.
 export const mangle = (name) => name.replace(/_/g, '__');

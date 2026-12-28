@@ -64,8 +64,10 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
   // Hash *before* running so an edit during a long check can't be credited.
   const hash = inputsHash(projectRoot, name, 'tla');
   const run = invokeTLC(projectRoot, p, timeoutMs(projectRoot, 'tla', timeout));
-  const { invariants, properties } = parseConfig(readFile(p.tla.cfg));
+  const { invariants, properties, limits } = parseConfig(readFile(p.tla.cfg));
   const verdict = interpretTlc(run, invariants.length + properties.length);
+  // Not every state was checked then, and nothing else would say so.
+  if (verdict.status === 'passed' && limits.length) verdict.summary += `; only within ${limits.join(', ')}`;
   const stamp = new Date().toISOString();
 
   writeFileSafe(
@@ -112,7 +114,7 @@ function invokeTLC(projectRoot, p, timeout) {
     return runProcess(
       tlc,
       ['-metadir', metadir, '-config', path.basename(p.tla.cfg), path.basename(p.tla.model)],
-      { timeoutMs: timeout, cwd: p.tla.dir },
+      { timeoutMs: timeout, cwd: p.tla.dir, env: { RD_FLOW_JAVA_TMP: metadir } },
     );
   } finally {
     fs.rmSync(metadir, { recursive: true, force: true });

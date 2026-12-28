@@ -18,7 +18,7 @@ in the spec file, and the code location must exist (line within the file).
 | `dafny/spec.dfy::Enter` | `src/services/workflow.js` | `advance` |
 | `dafny/spec.dfy::Enter` | `src/services/implementation.js` | `scaffold`; also in tla.js and dafny.js |
 | `dafny/spec.dfy::Validate` | `src/services/validate.js:25` | `runValidate`; gate part in `checkGates` |
-| `dafny/gates.dfy::InterpretTlc` | `src/services/tla.js:127` | conformance: all kinds × exit codes × completion × tally × properties |
+| `dafny/gates.dfy::InterpretTlc` | `src/services/tla.js:129` | conformance: all kinds × exit codes × completion × tally × properties |
 | `dafny/gates.dfy::InterpretDafnyVerify` | `src/services/dafny.js:224` | conformance |
 | `dafny/gates.dfy::InterpretDafnyBuild` | `src/services/dafny.js:251` | conformance |
 | `dafny/gates.dfy::Passing` | `src/services/integrity.js:45` | `PASSING` |

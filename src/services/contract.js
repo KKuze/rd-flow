@@ -5,6 +5,7 @@
 // verify, and what was on disk is overwritten.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parseConfig } from '../contract/config.js';
 import { compareWithTlc } from '../contract/compare.js';
@@ -25,11 +26,17 @@ export const GENERATED = ['model.dfy', 'contract.dfy'];
 export function deriveContract(projectRoot, p, { timeoutMs } = {}) {
   const jar = tlaJar(projectRoot);
   if (!jar) return { status: 'skipped', summary: 'the contract is derived from the TLA+ model, which needs the project-local TLA+ tools — run `rd-flow tools install --tool tla`' };
-  const run = runProcess('java', ['-cp', jar, 'tla2sany.xml.XMLExporter', '-o', path.basename(p.tla.model)], { cwd: p.tla.dir, timeoutMs });
+  // Its own temp directory: see the tlc wrapper in tools.js.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-flow-sany-'));
+  let run;
+  try {
+    run = runProcess('java', [`-Djava.io.tmpdir=${tmp}`, '-cp', jar, 'tla2sany.xml.XMLExporter', '-o', path.basename(p.tla.model)], { cwd: p.tla.dir, timeoutMs });
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   if (run.kind === 'missing') return { status: 'skipped', summary: 'java not found — reading the TLA+ model needs it' };
   if (run.kind === 'timeout') return { status: 'timeout', summary: `reading the TLA+ model ${run.message}` };
   if (run.kind !== 'exited' || run.exitCode !== 0) {
-    return { status: 'error', summary: `the TLA+ parser rejects tla/model.tla — run \`rd-flow tla check\` for details${run.message ? ` (${run.message})` : ''}` };
+    const why = run.message || (run.stderr.match(/^.*\b(?:Error|Exception)\b.*$/m)?.[0] ?? '').trim();
+    return { status: 'error', summary: `the TLA+ parser rejects tla/model.tla — run \`rd-flow tla check\` for details${why ? ` (${why})` : ''}` };
   }
   try {
     const config = parseConfig(readFile(p.tla.cfg));
@@ -69,7 +76,11 @@ export function compareContract(projectRoot, p, { translation, config }, { disti
     config,
     tlaDir: p.tla.dir,
     distinctStates: distinctStates ?? Infinity,
-    tlc: (args, cwd) => runProcess(resolveTool(projectRoot, 'tlc'), ['-metadir', metadir(), ...args], { cwd, timeoutMs: timeLeft() }),
+    timeLeft,
+    tlc: (args, cwd) => {
+      const dir = metadir();
+      return runProcess(resolveTool(projectRoot, 'tlc'), ['-metadir', dir, ...args], { cwd, timeoutMs: timeLeft(), env: { RD_FLOW_JAVA_TMP: dir } });
+    },
     dafny: (args) => runProcess(resolveTool(projectRoot, 'dafny'), args, { timeoutMs: timeLeft() }),
   });
 }

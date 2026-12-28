@@ -143,7 +143,7 @@ rd-flow checks its own design with rd-flow. Specs live in `.formal/specs/`:
 
 | Spec          | What it models                                         | State |
 | ------------- | ------------------------------------------------------ | ----- |
-| `phase-gates` | gates, staleness, automatic transitions, verdicts | TLA+ passed · contract derived · Dafny verified (86) · JS conformance · validated |
+| `phase-gates` | gates, staleness, automatic transitions, verdicts | TLA+ passed · contract derived · Dafny verified (87) · JS conformance · validated |
 
 ```bash
 node bin/rd-flow.js init                    # regenerate ignored settings/skills

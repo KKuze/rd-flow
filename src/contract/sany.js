@@ -50,9 +50,9 @@ const child = (el, tag) => el?.children.find((c) => c.tag === tag);
 const textOf = (el, tag) => child(el, tag)?.text.trim();
 
 // XMLExporter output → { module, variables, constants, defs, assumes }
-//   defs: Map(name → { name, params, body, loc, local }) of the root module and
-//   everything it EXTENDS, except the standard modules' own definitions,
-//   which stay by-name builtins ({ standard: 'Naturals' }).
+//   as the root module sees them, with what it EXTENDS.
+//   defs: Map(name → { name, params, body, loc }), without the standard modules'
+//   own definitions, which stay by-name builtins ({ standard: 'Naturals' }).
 export function loadModule(xml) {
   const doc = parseXml(xml.slice(xml.indexOf('<')));
   const rootName = textOf(doc, 'RootModule');
@@ -60,7 +60,6 @@ export function loadModule(xml) {
   for (const entry of child(doc, 'context').children) byUid.set(textOf(entry, 'UID'), entry.children.find((c) => c.tag !== 'UID'));
 
   const defCache = new Map();
-  const letDefs = new Set(); // uids: visible only inside their LET
   const locOf = (el) => {
     const l = child(el, 'location');
     if (!l) return null;
@@ -99,9 +98,7 @@ export function loadModule(xml) {
       case 'AtNode': return { k: 'at', loc };
       case 'LetInNode': {
         const uids = (child(el, 'opDefs')?.children ?? []).filter((r) => r.tag === 'UserDefinedOpKindRef').map((r) => textOf(r, 'UID'));
-        uids.forEach((uid) => letDefs.add(uid));
-        const defs = uids.map(defOf);
-        return { k: 'let', defs, body: node(child(el, 'body').children[0]), loc };
+        return { k: 'let', defs: uids.map(defOf), body: node(child(el, 'body').children[0]), loc };
       }
       case 'OpApplNode': {
         const ref = child(el, 'operator').children[0];
@@ -135,21 +132,26 @@ export function loadModule(xml) {
   }
 
   const out = { module: rootName, variables: [], constants: [], defs: new Map(), assumes: [] };
-  const rootLoc = (el) => !STANDARD.has(locOf(el)?.file);
-  for (const [uid, el] of byUid) {
-    if (el.tag === 'OpDeclNode' && rootLoc(el)) {
+  // What the root module can name is what SANY lists for it. The rest of the
+  // table has more: LOCAL definitions of other modules, LET definitions, and
+  // whatever an instantiated module declares.
+  const root = [...byUid.values()].find((el) => el?.tag === 'ModuleNode' && textOf(el, 'uniquename') === rootName);
+  if (!root) throw new Error(`SANY XML has no module ${rootName}`);
+  for (const ref of root.children) {
+    const uid = textOf(ref, 'UID');
+    const el = byUid.get(uid);
+    if (!uid || STANDARD.has(locOf(el)?.file)) continue;
+    if (ref.tag === 'OpDeclNodeRef') {
       const decl = { name: textOf(el, 'uniquename'), arity: Number(textOf(el, 'arity') ?? 0), loc: locOf(el) };
       (textOf(el, 'kind') === '3' ? out.variables : out.constants).push(decl);
-    }
-    if (el.tag === 'UserDefinedOpKind' && rootLoc(el)) {
-      defOf(uid);
-    }
-    if (el.tag === 'AssumeNode' && rootLoc(el)) {
+    } else if (ref.tag === 'UserDefinedOpKindRef') {
+      const def = defOf(uid);
+      out.defs.set(def.name, def);
+    } else if (ref.tag === 'AssumeNodeRef') {
       const body = child(el, 'body')?.children[0];
       out.assumes.push(body ? node(body) : unsupported(el, 'ASSUME'));
     }
   }
-  for (const d of defCache.values()) if (!d.standard && !letDefs.has(d.uid)) out.defs.set(d.name, d);
   const order = (a, b) => (a.loc.file === b.loc.file
     ? a.loc.line - b.loc.line || a.loc.column - b.loc.column
     : a.loc.file < b.loc.file ? -1 : 1);

@@ -14,7 +14,7 @@
 //
 // Where TLA+ leaves a value unspecified (`f[x]` outside DOMAIN f, CASE with no
 // matching arm) the Dafny value is TLA.Undef: some value about which nothing
-// can be proved.
+// can be proved but that it has the type inferred for it.
 
 import { TranslationError, inferTypes, isOther, prune, show, unchangedParts } from './types.js';
 
@@ -23,7 +23,7 @@ codatatype colemma const constructor continue copredicate datatype decreases els
 export extends false forall fp32 fp64 fresh function ghost if imap import in include inductive int invariant
 is iset iterator label least lemma map match method modifies modify module multiset multiset nameonly nat new
 newtype null object object? old older on opened opaque ORDINAL predicate print provides reads real refines
-replaceable requires return returns reveal reveals seq set static string then this this trait true twostate
+replaceable replaces hide requires return returns reveal reveals seq set static string then this this trait true twostate
 type unchanged var while witness yield yields array bv8 bv16 bv32 bv64 Keys Values Items
 TLA Model State Constants Assumptions Invariant Initial ModelValue consts pre post next`.split(/\s+/));
 
@@ -36,35 +36,58 @@ module TLA {
 @UNDEF@
 
   // f[x]
-  @ghost@function At<K, V@NONEMPTY@>(f: map<K, V>, x: K): V { if x in f then f[x] else Undef<V>() }
-  @ghost@function SeqAt<V@NONEMPTY@>(q: seq<V>, i: int): V { if 1 <= i <= |q| then q[i - 1] else Undef<V>() }
+  @ghost@function At<K, V@NONEMPTY@>(f: map<K, V>, x: K): V { if x in f then f[x] else Undef("f[x]", (f, x)) }
+  @ghost@function SeqAt<V@NONEMPTY@>(q: seq<V>, i: int): V { if 1 <= i <= |q| then q[i - 1] else Undef("f[x]", (q, i)) }
   // [f EXCEPT ![x] = v]: unchanged when x is outside DOMAIN f
   @ghost@function Put<K, V>(f: map<K, V>, x: K, v: V): map<K, V> { if x in f then f[x := v] else f }
   @ghost@function SeqPut<V>(q: seq<V>, i: int, v: V): seq<V> { if 1 <= i <= |q| then q[i - 1 := v] else q }
   // f @@ g: f wins where both are defined
   @ghost@function Merge<K, V>(f: map<K, V>, g: map<K, V>): map<K, V> { g + f }
   // a..b
-  @ghost@function Range(a: int, b: int): set<int>
-    ensures forall i :: i in Range(a, b) <==> a <= i <= b
-    decreases b - a
-  { if a > b then {} else {a} + Range(a + 1, b) }
+@RANGE@
+  // Every set with a Dafny value is finite; whether an unspecified one is, TLA+
+  // does not say, and evaluating it keeps TLC's error in the executable copy
+  @ghost@predicate IsFinite<V>(s: set<V>) { |s| >= 0 }
   // a \\div b, a % b: only a positive divisor is specified
-  @ghost@function Div(a: int, b: int): int { if b > 0 then a / b else Undef<int>() }
-  @ghost@function Mod(a: int, b: int): int { if b > 0 then a % b else Undef<int>() }
-  @ghost@function Head<V@NONEMPTY@>(q: seq<V>): V { if |q| > 0 then q[0] else Undef<V>() }
-  @ghost@function Tail<V@NONEMPTY@>(q: seq<V>): seq<V> { if |q| > 0 then q[1..] else Undef<seq<V>>() }
+  @ghost@function Div(a: int, b: int): int { if b > 0 then a / b else Undef("div", (a, b)) }
+  @ghost@function Mod(a: int, b: int): int { if b > 0 then a % b else Undef("%", (a, b)) }
+  @ghost@function Head<V@NONEMPTY@>(q: seq<V>): V { if |q| > 0 then q[0] else Undef("Head", q) }
+  @ghost@function Tail<V@NONEMPTY@>(q: seq<V>): seq<V> { if |q| > 0 then q[1..] else Undef("Tail", q) }
   @ghost@function SubSeq<V>(q: seq<V>, m: int, n: int): seq<V> {
-    if m > n then [] else if 1 <= m && n <= |q| then q[m - 1..n] else Undef<seq<V>>()
+    if m > n then [] else if 1 <= m && n <= |q| then q[m - 1..n] else Undef("SubSeq", (q, m, n))
   }
+@PICK@
 }
 `;
-const UNDEF_GHOST = '  ghost function Undef<V(00)>(): V { var v: V :| true; v }';
-// Only in the executable copy compare.js runs against TLC: touching an
-// unspecified value there is an error, exactly as it is in TLC.
-const UNDEF_RUN = '  function {:extern "RdFlow", "undef"} Undef<V>(): V';
+// What differs between the text that is proved about and the executable copy
+// compare.js runs against TLC. There, touching an unspecified value is an
+// error, exactly as it is in TLC, and CASE takes the first arm, as TLC does.
+const GHOST = {
+  UNDEF: `  // It depends on what was asked for, so nothing makes two of them equal.
+  ghost function Undef<A, V(00)>(what: string, args: A): V {
+    var some: V :| true;
+    assert (some, what, args).1 == what && (some, what, args).2 == args;
+    var r: (V, string, A) :| r.1 == what && r.2 == args;
+    r.0
+  }`,
+  PICK: `  // CASE when not exactly one arm applies: TLA+ takes the value of one of those
+  // that do, and does not say which
+  ghost function Pick<V(00)>(q: seq<V>): V {
+    if |q| == 0 then Undef("CASE", q) else assert q[0] in q; var v :| v in q; v
+  }`,
+  RANGE: `  ghost function Range(a: int, b: int): set<int>
+    ensures forall i :: i in Range(a, b) <==> a <= i <= b
+    decreases b - a
+  { if a > b then {} else {a} + Range(a + 1, b) }`,
+};
+const RUN = {
+  UNDEF: '  function {:extern "RdFlow", "undef"} Undef<A, V>(what: string, args: A): V',
+  PICK: '  function Pick<V>(q: seq<V>): V { if |q| == 0 then Undef("CASE", q) else q[0] }',
+  RANGE: '  function {:extern "RdFlow", "range"} Range(a: int, b: int): set<int>',
+};
 
 const prelude = (run) => PRELUDE
-  .replace('@UNDEF@', () => (run ? UNDEF_RUN : UNDEF_GHOST))
+  .replace(/@(UNDEF|PICK|RANGE)@/g, (_, part) => (run ? RUN : GHOST)[part])
   .replaceAll('@ghost@', run ? '' : 'ghost ')
   .replaceAll('@NONEMPTY@', run ? '' : '(00)');
 
@@ -199,14 +222,18 @@ function specification(module, config) {
   }
   const def = get(config.specification, 'SPECIFICATION');
   const out = { init: [], next: null, temporal: [] };
-  for (const part of conjuncts(def.body)) {
+  // Every conjunct is either carried over or known to be fairness. Anything
+  // else restricts which steps are allowed, and TLC does not enforce it.
+  const take = (part) => {
     if (isBuiltin(part, '[]') && isBuiltin(part.args[0], '$SquareAct')) {
       if (out.next) throw new TranslationError('more than one [][…] in the specification is outside the supported subset', part.loc);
       [out.next] = part.args[0].args;
-    } else if (isBuiltin(part, '$WF', '$SF')) out.temporal.push(part.name === '$WF' ? 'WF' : 'SF');
-    else if (isTemporal(part)) out.temporal.push(part.kind === 'def' ? part.name : 'a temporal formula');
-    else out.init.push(part);
-  }
+    } else if (!isTemporal(part)) out.init.push(part);
+    else if (isFairness(part)) out.temporal.push(isBuiltin(part, '$WF', '$SF') ? part.name.slice(1) : part.kind === 'def' ? part.name : 'a temporal formula');
+    else if (part.kind === 'def' && !part.args.length) conjuncts(part.def.body).forEach(take);
+    else throw new TranslationError('this part of the specification is neither [][Next]_vars nor fairness: it may restrict the steps, and TLC does not enforce it. State it in Next, or check it as an INVARIANT or PROPERTY', part.loc);
+  };
+  conjuncts(def.body).forEach(take);
   if (!out.next || !out.init.length) throw new TranslationError(`${config.specification} must have the form Init /\\ [][Next]_vars`, def.loc);
   return out;
 }
@@ -216,6 +243,16 @@ function isTemporal(n) {
   if (n.k !== 'ref') return false;
   if (isBuiltin(n, '[]', '<>', '~>', '$WF', '$SF', '$TemporalExists', '$TemporalForall')) return true;
   return n.args.some(isTemporal) || (n.kind === 'def' && !!n.def.body && isTemporal(n.def.body));
+}
+
+// WF and SF, however combined. They forbid no single step, so leaving them out
+// loses nothing a contract could state. Other temporal formulas may:
+// `P ~> FALSE` says that P never holds.
+function isFairness(n) {
+  if (n.k === 'let') return isFairness(n.body);
+  if (isBuiltin(n, '$WF', '$SF')) return true;
+  if (isBuiltin(n, '$ConjList', '\\land', '$DisjList', '\\lor', '$BoundedForall', '$BoundedExists')) return n.args.every(isFairness);
+  return n.k === 'ref' && n.kind === 'def' && !!n.def.body && isFairness(n.def.body);
 }
 
 // Splits Next into the operations an implementation provides, following the
@@ -275,9 +312,11 @@ class Emitter {
   constructor(module, types) {
     this.module = module;
     this.types = types;
+    this.depth = 0; // of enclosing binder() names
     this.functions = []; // emitted definitions, callees first
     this.emitted = new Map(); // def → { name, uses, captured }
     this.records = new Map(); // structural key → { name, fields }
+    this.byName = new Set(); // uids of definitions' parameters; a quantifier's are values
     this.names = new Map(); // namespace → Map(TLA+ name → Dafny name)
     // Names a bound variable must not take over: the model's own top level.
     this.topLevel = new Set([...module.defs.keys(), ...module.variables.map((v) => v.name), ...module.constants.map((v) => v.name)]);
@@ -291,7 +330,7 @@ class Emitter {
     if (!map.has(key)) {
       const taken = new Set(map.values());
       let out = name.replace(/^_+/, 'u_').replace(/[^A-Za-z0-9_]/g, '_');
-      while (RESERVED.has(out) || taken.has(out) || (space === 'local' && out !== name && this.topLevel.has(out))) out += '_';
+      while (RESERVED.has(out) || taken.has(out) || (space === 'operation' && out === 'Start') || (space === 'local' && out !== name && this.topLevel.has(out))) out += '_';
       map.set(key, out);
     }
     return map.get(key);
@@ -305,7 +344,7 @@ class Emitter {
   // A bound variable the translation itself introduces; `$` keeps its key
   // apart from every TLA+ identifier, the depth apart from enclosing ones.
   binder(base) {
-    this.depth = (this.depth ?? 0) + 1;
+    this.depth += 1;
     return this.dafnyName(`${base}${this.depth}`, 'local', `$${base}${this.depth}`);
   }
 
@@ -344,8 +383,10 @@ class Emitter {
   typeOf(n) { return this.types.typeOf(n); }
 
   // Which of consts / pre / post, and which enclosing locals, a definition
-  // needs. `primed` marks the scope of a prime.
-  uses(n, primed = false, out = { pre: false, post: false, free: new Map(), bound: new Set() }) {
+  // needs. `primed` marks the scope of a prime, `out.primed` collects the
+  // parameters of definitions found there: f' for a parameter f means the next
+  // value of whatever is passed, which the argument's value does not tell.
+  uses(n, primed = false, out = { pre: false, post: false, free: new Map(), bound: new Set(), primed: new Map() }) {
     if (n.k === 'let') return this.uses(n.body, primed, out);
     if (n.k !== 'ref') return out;
     if (isBuiltin(n, "'")) {
@@ -357,7 +398,10 @@ class Emitter {
       return out;
     }
     if (n.kind === 'var') out[primed ? 'post' : 'pre'] = true;
-    if (n.kind === 'param' && !out.bound.has(n.uid)) out.free.set(n.uid, n);
+    if (n.kind === 'param' && !out.bound.has(n.uid)) {
+      out.free.set(n.uid, n);
+      if (primed && this.byName.has(n.uid)) out.primed.set(n.uid, n);
+    }
     for (const b of n.binds ?? []) {
       this.uses(b.domain, primed, out);
       b.names.forEach((p) => out.bound.add(p.uid));
@@ -367,10 +411,22 @@ class Emitter {
       if (primed && d.uses.post) throw new TranslationError(`${n.name}' primes an action`, n.loc);
       if (d.uses.pre) out[primed ? 'post' : 'pre'] = true;
       if (d.uses.post) out.post = true;
-      for (const p of d.captured) if (!out.bound.has(p.uid)) out.free.set(p.uid, p);
+      for (const p of d.captured) {
+        if (!out.bound.has(p.uid)) out.free.set(p.uid, p);
+        if (this.byName.has(p.uid) && (primed || d.uses.primed.has(p.uid))) out.primed.set(p.uid, p);
+      }
+      n.def.params.forEach((p, i) => d.uses.primed.has(p.uid) && this.rigid(n.args[i], p, n, out));
     }
     n.args.forEach((a) => this.uses(a, primed, out));
     return out;
+  }
+
+  // An argument for a parameter that the definition primes: only a value that
+  // no step changes is the same before and after.
+  rigid(arg, p, call, out) {
+    const { pre, post, free } = this.uses(arg);
+    if (pre || post) throw new TranslationError(`${call.name} primes its parameter ${p.name}, and what is passed here changes with the state; write the primed expression out instead`, arg.loc);
+    for (const q of free.values()) if (this.byName.has(q.uid)) out.primed.set(q.uid, q);
   }
 
   // One TLA+ definition → one Dafny function. A LET definition is lifted to
@@ -379,11 +435,11 @@ class Emitter {
   define(def) {
     if (this.emitted.has(def)) return this.emitted.get(def);
     nameLets(def.body, def.owner ?? def.name);
+    if (!def.operation) def.params.forEach((p) => this.byName.add(p.uid));
     const uses = this.uses(def.body);
     def.params.forEach((p) => uses.free.delete(p.uid));
     const captured = [...uses.free.values()];
     const info = { name: this.dafnyName(def.owner ? `${def.owner}_${def.name}` : def.name, 'def', def.uid), uses, captured };
-    this.depth = 0;
     this.emitted.set(def, info);
     const result = this.types.results.get(def);
     const params = [
@@ -398,7 +454,10 @@ class Emitter {
       return info;
     }
     const env = { cur: 'pre', next: 'post' };
+    const { depth } = this; // of the text this definition was met in
+    this.depth = 0;
     const text = this.expr(def.body, env);
+    this.depth = depth;
     this.functions.push({
       source: `${def.name}${def.params.length ? `(${def.params.map((p) => p.name).join(', ')})` : ''} — ${def.loc.file}.tla:${def.loc.line}`,
       text: `${isBool ? 'predicate' : 'function'} ${info.name}(${params.join(', ')})${isBool ? '' : `: ${this.type(result, def.loc)}`} {\n    ${text}\n  }`,
@@ -432,6 +491,7 @@ class Emitter {
     // The action itself, as a definition over its parameters.
     const def = {
       uid: `operation ${op.name}`,
+      operation: true, // its parameters come from \\E: values, not expressions
       name: node.kind === 'def' && !op.inline && isPlainCall(node, params) ? null : op.name,
       params: params.map((p) => p),
       body: node,
@@ -585,15 +645,33 @@ class Emitter {
         if (!env.next) throw new TranslationError('UNCHANGED is used outside an action', n.loc);
         return `(${unchangedParts(a).map((p) => `${this.expr(p, { ...env, cur: env.next, next: null })} == ${x(p)}`).join(' && ')})`;
       case '$BoundedForall': case '$BoundedExists': {
-        const { names, range } = this.bindText(n.binds, env);
         const forall = n.name === '$BoundedForall';
-        return `(${forall ? 'forall' : 'exists'} ${names} :: ${range} ${forall ? '==>' : '&&'} ${x(a)})`;
+        // Over {a, b} it is a conjunction or disjunction. Dafny has nothing to
+        // instantiate such a quantifier with, so it is written as one.
+        const listed = n.binds.filter((b) => isBuiltin(b.domain, '$SetEnumerate'));
+        const rest = n.binds.filter((b) => !listed.includes(b));
+        const body = listed.flatMap((b) => b.names.map((p) => ({ p, b }))).reduceRight((text, { p, b }) => {
+          const type = this.type(this.types.params.get(p.uid), b.domain.loc, this.prefix ?? '');
+          const each = b.domain.args.map((e) => `(var ${this.local(p)}: ${type} := ${x(e)}; ${text})`);
+          return each.length ? `(${each.join(forall ? ' && ' : ' || ')})` : String(forall);
+        }, x(a));
+        if (!rest.length) return body;
+        const { names, range } = this.bindText(rest, env);
+        return `(${forall ? 'forall' : 'exists'} ${names} :: ${range} ${forall ? '==>' : '&&'} ${body})`;
       }
       case '$IfThenElse': return `(if ${x(a)} then ${x(b)} else ${x(c)})`;
       case '$Case': {
         const other = n.args.find((arm) => isOther(arm.args[0]));
-        const last = other ? x(other.args[1]) : `TLA.Undef<${this.type(this.typeOf(n), n.loc, this.prefix ?? '')}>()`;
-        return `(${n.args.filter((arm) => arm !== other).map((arm) => `if ${x(arm.args[0])} then ${x(arm.args[1])} else `).join('')}${last})`;
+        const arms = n.args.filter((arm) => arm !== other).map((arm) => ({ guard: x(arm.args[0]), value: x(arm.args[1]) }));
+        const none = (list) => list.map((arm) => ` && !${arm.guard}`).join('');
+        const type = this.type(this.typeOf(n), n.loc, this.prefix ?? '');
+        const all = `TLA.Pick<${type}>(${arms.map((arm) => `(if ${arm.guard} then [${arm.value}] else [])`).join(' + ')})`;
+        const last = other ? `if ${none(arms).slice(4)} then ${x(other.args[1])} else ${all}` : all;
+        // At most one arm can apply, so their order cannot matter.
+        if (exclusive(n.args.filter((arm) => arm !== other).map((arm) => arm.args[0]), x)) {
+          return `(${arms.map((arm) => `if ${arm.guard} then ${arm.value} else `).join('')}${other ? x(other.args[1]) : `TLA.Pick<${type}>([])`})`;
+        }
+        return `(${arms.map((arm) => `if ${arm.guard}${none(arms.filter((o) => o !== arm))} then ${arm.value} else `).join('')}${last})`;
       }
       case '\\in': return this.member(x(a), b, env);
       case '\\notin': return `!(${this.member(x(a), b, env)})`;
@@ -634,7 +712,7 @@ class Emitter {
       case '%': return `TLA.Mod(${x(a)}, ${x(b)})`;
       case '..': return `TLA.Range(${x(a)}, ${x(b)})`;
       case 'Cardinality': case 'Len': return `|${x(a)}|`;
-      case 'IsFiniteSet': return 'true';
+      case 'IsFiniteSet': return this.isInfinite(a) ? this.infinite(a) : `TLA.IsFinite(${x(a)})`;
       case 'Append': return `(${x(a)} + [${x(b)}])`;
       case 'Head': return `TLA.Head(${x(a)})`;
       case 'Tail': return `TLA.Tail(${x(a)})`;
@@ -683,8 +761,9 @@ class Emitter {
 
   // x \in S, by the meaning of S; needs no finite value for S.
   member(x, set, env) {
-    if (!this.isInfinite(set)) return `(${x} in ${this.expr(set, env)})`;
     const [a, b] = set.args ?? [];
+    if (set.k === 'ref' && set.name === '..' && (set.kind === 'builtin' || set.def?.standard)) return `(${this.expr(a, env)} <= ${x} <= ${this.expr(b, env)})`;
+    if (!this.isInfinite(set)) return `(${x} in ${this.expr(set, env)})`;
     if (set.k === 'let') return this.member(x, set.body, env);
     if (set.kind === 'def' && !set.def.standard) {
       if (set.args.length) throw new TranslationError(`${set.name} is an infinite set with parameters, which is outside the supported subset`, set.loc);
@@ -737,6 +816,15 @@ function nameLets(n, owner) {
 
 function unusedParam(p, def) {
   throw new TranslationError(`cannot tell the type of parameter ${p.name} of ${def.name}`, def.loc);
+}
+
+// A single guard, or one expression compared with different literals.
+function exclusive(guards, text) {
+  if (guards.length === 1) return true;
+  const literal = (n) => (n.k === 'num' || n.k === 'str') && `${n.k} ${n.value}`;
+  return guards.every((g) => isBuiltin(g, '=') && literal(g.args[1]))
+    && new Set(guards.map((g) => text(g.args[0]))).size === 1
+    && new Set(guards.map((g) => literal(g.args[1]))).size === guards.length;
 }
 
 // Act(x, y) with exactly the bound variables: Act's own predicate is the

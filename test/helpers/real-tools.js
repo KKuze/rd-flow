@@ -18,7 +18,7 @@ export const dafny = (args) => runProcess(path.join(TOOLS, 'bin', 'dafny'), args
 export function tlc(args, cwd) {
   const metadir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-flow-tlc-'));
   try {
-    return runProcess(path.join(TOOLS, 'bin', 'tlc'), ['-metadir', metadir, ...args], { ...LIMIT, cwd });
+    return runProcess(path.join(TOOLS, 'bin', 'tlc'), ['-metadir', metadir, ...args], { ...LIMIT, cwd, env: { RD_FLOW_JAVA_TMP: metadir } });
   } finally {
     fs.rmSync(metadir, { recursive: true, force: true });
   }
@@ -26,7 +26,9 @@ export function tlc(args, cwd) {
 
 // model.tla in `dir` → SANY's XML
 export function sany(dir) {
-  const r = runProcess('java', ['-cp', path.join(TOOLS, 'tla', 'tla2tools.jar'), 'tla2sany.xml.XMLExporter', '-o', 'model.tla'], { ...LIMIT, cwd: dir });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-flow-sany-'));
+  const r = runProcess('java', [`-Djava.io.tmpdir=${tmp}`, '-cp', path.join(TOOLS, 'tla', 'tla2tools.jar'), 'tla2sany.xml.XMLExporter', '-o', 'model.tla'], { ...LIMIT, cwd: dir });
+  fs.rmSync(tmp, { recursive: true, force: true });
   assert.equal(r.exitCode, 0, r.message || r.stdout + r.stderr);
   return r.stdout;
 }

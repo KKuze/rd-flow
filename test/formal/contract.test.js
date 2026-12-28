@@ -100,3 +100,12 @@ for (const [what, file, from, to, status] of [
     assert.equal(r.status, status, r.summary);
   });
 }
+
+test('a check that TLC cut short says so', () => {
+  writeCounterModel(p);
+  edit(p.tla.model, 'Inv == TypeOK', 'Inv == TypeOK\nSmall == n < 2');
+  edit(p.tla.cfg, 'INVARIANT Inv', 'INVARIANT Inv\nCONSTRAINT Small');
+  const r = tla.runCheck(root, SPEC);
+  assert.equal(r.status, 'passed', r.summary);
+  assert.match(r.summary, /; only within CONSTRAINT Small$/);
+});

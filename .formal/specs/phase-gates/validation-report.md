@@ -1,7 +1,7 @@
 # Validation Report — phase-gates
 
 - Status: **passed**
-- Last run: 2026-12-28T14:44:46.597Z
+- Last run: 2026-12-28T16:18:52.244Z
 - Summary: 25 mapping row(s) verified
 
 ## Blockers
@@ -26,7 +26,7 @@
 | `dafny/spec.dfy::Enter` | `src/services/workflow.js` | ok | ok |
 | `dafny/spec.dfy::Enter` | `src/services/implementation.js` | ok | ok |
 | `dafny/spec.dfy::Validate` | `src/services/validate.js:25` | ok | ok |
-| `dafny/gates.dfy::InterpretTlc` | `src/services/tla.js:127` | ok | ok |
+| `dafny/gates.dfy::InterpretTlc` | `src/services/tla.js:129` | ok | ok |
 | `dafny/gates.dfy::InterpretDafnyVerify` | `src/services/dafny.js:224` | ok | ok |
 | `dafny/gates.dfy::InterpretDafnyBuild` | `src/services/dafny.js:251` | ok | ok |
 | `dafny/gates.dfy::Passing` | `src/services/integrity.js:45` | ok | ok |

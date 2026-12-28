@@ -7,11 +7,17 @@ module TLA {
   datatype ModelValue = ModelValue(name: string)
 
   // The value TLA+ leaves unspecified: it exists, and that is all.
-  ghost function Undef<V(00)>(): V { var v: V :| true; v }
+  // It depends on what was asked for, so nothing makes two of them equal.
+  ghost function Undef<A, V(00)>(what: string, args: A): V {
+    var some: V :| true;
+    assert (some, what, args).1 == what && (some, what, args).2 == args;
+    var r: (V, string, A) :| r.1 == what && r.2 == args;
+    r.0
+  }
 
   // f[x]
-  ghost function At<K, V(00)>(f: map<K, V>, x: K): V { if x in f then f[x] else Undef<V>() }
-  ghost function SeqAt<V(00)>(q: seq<V>, i: int): V { if 1 <= i <= |q| then q[i - 1] else Undef<V>() }
+  ghost function At<K, V(00)>(f: map<K, V>, x: K): V { if x in f then f[x] else Undef("f[x]", (f, x)) }
+  ghost function SeqAt<V(00)>(q: seq<V>, i: int): V { if 1 <= i <= |q| then q[i - 1] else Undef("f[x]", (q, i)) }
   // [f EXCEPT ![x] = v]: unchanged when x is outside DOMAIN f
   ghost function Put<K, V>(f: map<K, V>, x: K, v: V): map<K, V> { if x in f then f[x := v] else f }
   ghost function SeqPut<V>(q: seq<V>, i: int, v: V): seq<V> { if 1 <= i <= |q| then q[i - 1 := v] else q }
@@ -22,13 +28,21 @@ module TLA {
     ensures forall i :: i in Range(a, b) <==> a <= i <= b
     decreases b - a
   { if a > b then {} else {a} + Range(a + 1, b) }
+  // Every set with a Dafny value is finite; whether an unspecified one is, TLA+
+  // does not say, and evaluating it keeps TLC's error in the executable copy
+  ghost predicate IsFinite<V>(s: set<V>) { |s| >= 0 }
   // a \div b, a % b: only a positive divisor is specified
-  ghost function Div(a: int, b: int): int { if b > 0 then a / b else Undef<int>() }
-  ghost function Mod(a: int, b: int): int { if b > 0 then a % b else Undef<int>() }
-  ghost function Head<V(00)>(q: seq<V>): V { if |q| > 0 then q[0] else Undef<V>() }
-  ghost function Tail<V(00)>(q: seq<V>): seq<V> { if |q| > 0 then q[1..] else Undef<seq<V>>() }
+  ghost function Div(a: int, b: int): int { if b > 0 then a / b else Undef("div", (a, b)) }
+  ghost function Mod(a: int, b: int): int { if b > 0 then a % b else Undef("%", (a, b)) }
+  ghost function Head<V(00)>(q: seq<V>): V { if |q| > 0 then q[0] else Undef("Head", q) }
+  ghost function Tail<V(00)>(q: seq<V>): seq<V> { if |q| > 0 then q[1..] else Undef("Tail", q) }
   ghost function SubSeq<V>(q: seq<V>, m: int, n: int): seq<V> {
-    if m > n then [] else if 1 <= m && n <= |q| then q[m - 1..n] else Undef<seq<V>>()
+    if m > n then [] else if 1 <= m && n <= |q| then q[m - 1..n] else Undef("SubSeq", (q, m, n))
+  }
+  // CASE when not exactly one arm applies: TLA+ takes the value of one of those
+  // that do, and does not say which
+  ghost function Pick<V(00)>(q: seq<V>): V {
+    if |q| == 0 then Undef("CASE", q) else assert q[0] in q; var v :| v in q; v
   }
 }
 
@@ -59,7 +73,7 @@ module Model {
   }
   // Passing — model.tla:48
   ghost function Passing(consts: Constants): map<string, string> {
-    (map c: string {:nowarn} | c in Checks(consts) :: (if (c == "tla") then "passed" else if (c == "dafny") then "verified" else if (c == "build") then "built" else TLA.Undef<string>()))
+    (map c: string {:nowarn} | c in Checks(consts) :: (if (c == "tla") then "passed" else if (c == "dafny") then "verified" else if (c == "build") then "built" else TLA.Pick<string>([])))
   }
   // Statuses — model.tla:54
   ghost function Statuses(consts: Constants): set<string> {
@@ -75,7 +89,7 @@ module Model {
   }
   // Reads — model.tla:38
   ghost function Reads(consts: Constants): map<string, set<string>> {
-    (map c: string {:nowarn} | c in Checks(consts) :: (if (c == "tla") then {"tla"} else if (c == "dafny") then {"tla", "dfy"} else if (c == "build") then {"dfy"} else TLA.Undef<set<string>>()))
+    (map c: string {:nowarn} | c in Checks(consts) :: (if (c == "tla") then {"tla"} else if (c == "dafny") then {"tla", "dfy"} else if (c == "build") then {"dfy"} else TLA.Pick<set<string>>([])))
   }
   // Snapshot(files, c) — model.tla:44
   ghost function Snapshot(consts: Constants, files: map<string, TLA.ModelValue>, c: string): map<string, TLA.ModelValue> {
@@ -95,7 +109,7 @@ module Model {
   }
   // Gate(p) — model.tla:61
   ghost function Gate(consts: Constants, p: string): set<string> {
-    (if (p in {"dafny-refine", "dafny-prove"}) then {"tla"} else if (p in {"dafny-build", "implement", "validate"}) then {"tla", "dafny"} else {})
+    (if (p in {"dafny-refine", "dafny-prove"}) && !(p in {"dafny-build", "implement", "validate"}) then {"tla"} else if (p in {"dafny-build", "implement", "validate"}) && !(p in {"dafny-refine", "dafny-prove"}) then {"tla", "dafny"} else if !(p in {"dafny-refine", "dafny-prove"}) && !(p in {"dafny-build", "implement", "validate"}) then {} else TLA.Pick<set<string>>((if (p in {"dafny-refine", "dafny-prove"}) then [{"tla"}] else []) + (if (p in {"dafny-build", "implement", "validate"}) then [{"tla", "dafny"}] else [])))
   }
   // GateOpenIn(st, h, p) — model.tla:97
   ghost predicate GateOpenIn(consts: Constants, pre: State, st: map<string, string>, h: map<string, map<string, TLA.ModelValue>>, p: string) {
@@ -155,7 +169,7 @@ module Model {
   }
   // AutoTarget(c) — model.tla:79
   ghost function AutoTarget(consts: Constants, c: string): string {
-    (if (c == "tla") then "dafny-refine" else if (c == "dafny") then "dafny-build" else if (c == "build") then "implement" else TLA.Undef<string>())
+    (if (c == "tla") then "dafny-refine" else if (c == "dafny") then "dafny-build" else if (c == "build") then "implement" else TLA.Pick<string>([]))
   }
   // target — model.tla:148
   ghost function FinishCheck_target(consts: Constants, c: string): string {
@@ -171,7 +185,7 @@ module Model {
   }
   // Rank — model.tla:70
   ghost function Rank(consts: Constants): map<string, int> {
-    (map p: string {:nowarn} | p in Phases(consts) :: (if (p == "tla-model") then 0 else if (p == "dafny-refine") then 1 else if (p == "dafny-prove") then 2 else if (p == "dafny-build") then 3 else if (p == "implement") then 4 else if (p == "validate") then 5 else TLA.Undef<int>()))
+    (map p: string {:nowarn} | p in Phases(consts) :: (if (p == "tla-model") then 0 else if (p == "dafny-refine") then 1 else if (p == "dafny-prove") then 2 else if (p == "dafny-build") then 3 else if (p == "implement") then 4 else if (p == "validate") then 5 else TLA.Pick<int>([])))
   }
   // fwd — model.tla:155
   ghost predicate FinishCheck_fwd(consts: Constants, pre: State, c: string) {

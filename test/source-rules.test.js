@@ -20,6 +20,10 @@ module M {
 }`), []);
 });
 
+test('Windows line ends, tabs and a byte order mark are ordinary', () => {
+  assert.deepEqual(problems('\uFEFFmodule M {\r\n\t// a comment, é\r\n}\r\n'), []);
+});
+
 for (const [what, text, message] of [
   ['assume', 'method M() {\n  assume false; }', /spec\.dfy:2: 'assume'/],
   ['assume with an attribute', 'method M() { assume {:axiom} false; }', /'assume'/],
@@ -35,6 +39,12 @@ for (const [what, text, message] of [
   ['options', 'module {:options "--allow-axioms"} M {}', /\{:options\}/],
   ['an attribute nobody has looked at', 'method {:futuristic} M() {}', /\{:futuristic\}/],
   ['the @ form', '@Axiom lemma L() ensures false', /@Axiom/],
+  ['an assume behind a carriage return', 'method M() {\n  // note\r assume false;\n}', /spec\.dfy:2: the character U\+000D/],
+  ['a character that reorders the line', 'method M() { /* \u202e */ }', /U\+202E/],
+  ['a replaceable module', 'replaceable module A { lemma L() ensures false }', /'replaceable'/],
+  ['a replacing module', 'module B replaces A { }', /'replaces'/],
+  ['an abstract module', 'abstract module A { lemma L() ensures false }', /'abstract'/],
+  ['an iterator', 'iterator I() yields (x: int) yield ensures false', /'iterator'/],
   ['an include outside dafny/', 'include "../elsewhere.dfy"', /is not a \.dfy file inside/],
   ['an include of the compiled output', 'include "out/js/x.dfy"', /is not a \.dfy file inside/],
   ['an include that hides its target', 'include "sub\\u002fmore.dfy"', /is not a \.dfy file inside/],

@@ -18,7 +18,8 @@ import os from 'node:os';
 // (1 MiB) would raise ENOBUFS and lose the verdict, so we raise it.
 export const MAX_BUFFER = 64 * 1024 * 1024;
 
-export function runProcess(cmd, args, { timeoutMs, cwd } = {}) {
+// `env` adds to the environment.
+export function runProcess(cmd, args, { timeoutMs, cwd, env } = {}) {
   const started = Date.now();
   const r = spawnSync(cmd, args, {
     encoding: 'utf8',
@@ -26,6 +27,7 @@ export function runProcess(cmd, args, { timeoutMs, cwd } = {}) {
     killSignal: 'SIGKILL',
     maxBuffer: MAX_BUFFER,
     cwd,
+    ...(env && { env: { ...process.env, ...env } }),
   });
   const base = {
     exitCode: r.status,

@@ -8,6 +8,10 @@
 //     Anything else ({:axiom}, {:extern}, {:verify false}, {:options …}, or
 //     one a later Dafny adds) is refused until someone puts it on the list
 //   - `assume` and `expect` are refused
+//   - so are the declarations for which Dafny says nothing about a missing
+//     body, or proves too much: `replaceable` and `abstract` modules, iterators
+//   - control characters are refused: Dafny ends a line at a carriage return,
+//     where an editor or this file may see one long comment
 //   - `include` stays inside dafny/, where every file is hashed and verified
 //
 // Declarations without a body are left to Dafny, which reports them (as a
@@ -22,6 +26,15 @@ const ALLOWED_ATTRIBUTES = new Set([
 ]);
 // `old@L(…)` names a state; any other `@` is the newer attribute syntax.
 const LABELLED = new Set(['old', 'unchanged', 'fresh', 'allocated']);
+
+const REFUSED = {
+  assume: 'it states something without proof',
+  expect: 'it states something without proof',
+  replaceable: 'Dafny does not report what has no body in there',
+  replaces: 'Dafny does not report what has no body in there',
+  abstract: 'Dafny does not report what has no body in there',
+  iterator: 'Dafny believes what an iterator without a body claims',
+};
 
 const TOKEN = new RegExp([
   String.raw`\s+`,
@@ -69,6 +82,11 @@ export function sourceProblems(files, known = []) {
   const allowed = new Set([...files.map((f) => f.file), ...known]);
   return files.flatMap(({ file, text }) => {
     const out = [];
+    const odd = /(?!\t|\r?\n)[\p{C}\u2028\u2029]/u.exec(text.replace(/^\uFEFF/, ''));
+    if (odd) {
+      const code = odd[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+      out.push(`${file}:${odd.input.slice(0, odd.index).split('\n').length}: the character U+${code} is not allowed: Dafny may read this line differently from how it looks`);
+    }
     const list = tokens(text);
     list.forEach((t, i) => {
       const at = `${file}:${t.line}`;
@@ -77,8 +95,8 @@ export function sourceProblems(files, known = []) {
         if (!ALLOWED_ATTRIBUTES.has(name)) out.push(`${at}: attribute {:${name}} is not allowed: it can make Dafny accept something unproved`);
       } else if (t.type === 'other' && t.text === '@' && !(list[i - 1]?.type === 'word' && LABELLED.has(list[i - 1].text))) {
         out.push(`${at}: @${list[i + 1]?.text ?? ''} is not allowed: use the {:attribute} form`);
-      } else if (t.type === 'word' && (t.text === 'assume' || t.text === 'expect')) {
-        out.push(`${at}: '${t.text}' is not allowed: it states something without proof`);
+      } else if (t.type === 'word' && Object.hasOwn(REFUSED, t.text)) {
+        out.push(`${at}: '${t.text}' is not allowed: ${REFUSED[t.text]}`);
       } else if (t.type === 'word' && t.text === 'include') {
         const arg = list[i + 1];
         const target = arg?.type === 'string' && !arg.text.includes('\\')

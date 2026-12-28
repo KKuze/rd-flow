@@ -1200,14 +1200,14 @@ let TLA = (function() {
       if ((f).contains(x)) {
         return (f).get(x);
       } else {
-        return RdFlow_undef();
+        return RdFlow_undef(_dafny.Seq.UnicodeFromString("f[x]"), _dafny.Tuple.of(f, x));
       }
     };
     static SeqAt(q, i) {
       if (((_dafny.ONE).isLessThanOrEqualTo(i)) && ((i).isLessThanOrEqualTo(new BigNumber((q).length)))) {
         return (q)[(i).minus(_dafny.ONE)];
       } else {
-        return RdFlow_undef();
+        return RdFlow_undef(_dafny.Seq.UnicodeFromString("f[x]"), _dafny.Tuple.of(q, i));
       }
     };
     static Put(f, x, v) {
@@ -1227,47 +1227,35 @@ let TLA = (function() {
     static Merge(f, g) {
       return (g).Merge(f);
     };
-    static Range(a, b) {
-      let _0___accumulator = _dafny.Set.fromElements();
-      TAIL_CALL_START: while (true) {
-        if ((b).isLessThan(a)) {
-          return (_dafny.Set.fromElements()).Union(_0___accumulator);
-        } else {
-          _0___accumulator = (_0___accumulator).Union(_dafny.Set.fromElements(a));
-          let _in0 = (a).plus(_dafny.ONE);
-          let _in1 = b;
-          a = _in0;
-          b = _in1;
-          continue TAIL_CALL_START;
-        }
-      }
+    static IsFinite(s) {
+      return (_dafny.ZERO).isLessThanOrEqualTo(new BigNumber((s).length));
     };
     static Div(a, b) {
       if ((_dafny.ZERO).isLessThan(b)) {
         return _dafny.EuclideanDivision(a, b);
       } else {
-        return RdFlow_undef();
+        return RdFlow_undef(_dafny.Seq.UnicodeFromString("div"), _dafny.Tuple.of(a, b));
       }
     };
     static Mod(a, b) {
       if ((_dafny.ZERO).isLessThan(b)) {
         return (a).mod(b);
       } else {
-        return RdFlow_undef();
+        return RdFlow_undef(_dafny.Seq.UnicodeFromString("%"), _dafny.Tuple.of(a, b));
       }
     };
     static Head(q) {
       if ((_dafny.ZERO).isLessThan(new BigNumber((q).length))) {
         return (q)[_dafny.ZERO];
       } else {
-        return RdFlow_undef();
+        return RdFlow_undef(_dafny.Seq.UnicodeFromString("Head"), q);
       }
     };
     static Tail(q) {
       if ((_dafny.ZERO).isLessThan(new BigNumber((q).length))) {
         return (q).slice(_dafny.ONE);
       } else {
-        return RdFlow_undef();
+        return RdFlow_undef(_dafny.Seq.UnicodeFromString("Tail"), q);
       }
     };
     static SubSeq(q, m, n) {
@@ -1276,7 +1264,14 @@ let TLA = (function() {
       } else if (((_dafny.ONE).isLessThanOrEqualTo(m)) && ((n).isLessThanOrEqualTo(new BigNumber((q).length)))) {
         return (q).slice((m).minus(_dafny.ONE), n);
       } else {
-        return RdFlow_undef();
+        return RdFlow_undef(_dafny.Seq.UnicodeFromString("SubSeq"), _dafny.Tuple.of(q, m, n));
+      }
+    };
+    static Pick(q) {
+      if ((new BigNumber((q).length)).isEqualTo(_dafny.ZERO)) {
+        return RdFlow_undef(_dafny.Seq.UnicodeFromString("CASE"), q);
+      } else {
+        return (q)[_dafny.ZERO];
       }
     };
   };
@@ -1341,7 +1336,7 @@ let Model = (function() {
       return Model.__default.Init(consts, post);
     };
     static TypeOK(consts, pre) {
-      return ((TLA.__default.Range(_dafny.ZERO, (consts).dtor_Max)).contains((pre).dtor_n)) && (((consts).dtor_Callers).contains((pre).dtor_last));
+      return (((_dafny.ZERO).isLessThanOrEqualTo((pre).dtor_n)) && (((pre).dtor_n).isLessThanOrEqualTo((consts).dtor_Max))) && (((consts).dtor_Callers).contains((pre).dtor_last));
     };
     static Inv(consts, pre) {
       return Model.__default.TypeOK(consts, pre);
@@ -1355,7 +1350,7 @@ let Model = (function() {
     static Reset(consts, pre, post) {
       return (((_dafny.ZERO).isLessThan((pre).dtor_n)) && (_dafny.Quantifier(_dafny.SingleValue((post).dtor_n), false, function (_exists_var_0) {
         let _0_m = _exists_var_0;
-        return ((TLA.__default.Range(_dafny.ZERO, ((pre).dtor_n).minus(_dafny.ONE))).contains(_0_m)) && (((post).dtor_n).isEqualTo(_0_m));
+        return ((RdFlow_range(_dafny.ZERO, ((pre).dtor_n).minus(_dafny.ONE))).contains(_0_m)) && (((post).dtor_n).isEqualTo(_0_m));
       }))) && (_dafny.areEqual((post).dtor_last, (pre).dtor_last));
     };
     static Step__Step(consts, pre, post) {
@@ -1387,9 +1382,9 @@ let Model = (function() {
     static Try0__Reset(consts, pre) {
       return function () {
         let _coll0 = new _dafny.Set();
-        for (const _compr_0 of (TLA.__default.Range(_dafny.ZERO, ((pre).dtor_n).minus(_dafny.ONE))).Elements) {
+        for (const _compr_0 of (RdFlow_range(_dafny.ZERO, ((pre).dtor_n).minus(_dafny.ONE))).Elements) {
           let _0_t3 = _compr_0;
-          if ((TLA.__default.Range(_dafny.ZERO, ((pre).dtor_n).minus(_dafny.ONE))).contains(_0_t3)) {
+          if ((RdFlow_range(_dafny.ZERO, ((pre).dtor_n).minus(_dafny.ONE))).contains(_0_t3)) {
             _coll0.add(Model.State.create_State(_0_t3, (pre).dtor_last));
           }
         }

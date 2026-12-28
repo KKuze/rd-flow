@@ -187,7 +187,9 @@ async function installTla(projectRoot, { force, version, checksum = {} }) {
       '#!/usr/bin/env bash',
       'set -e',
       'DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
-      'exec java -XX:+UseParallelGC -cp "$DIR/../tla/tla2tools.jar" tlc2.TLC "$@"',
+      // Both TLA+ tools unpack the standard modules into Java's temp directory
+      // and delete them when done, under names that every run shares.
+      'exec java ${RD_FLOW_JAVA_TMP:+"-Djava.io.tmpdir=$RD_FLOW_JAVA_TMP"} -XX:+UseParallelGC -cp "$DIR/../tla/tla2tools.jar" tlc2.TLC "$@"',
       '',
     ].join('\n'));
     fs.chmodSync(tlc, 0o755);

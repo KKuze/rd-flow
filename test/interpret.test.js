@@ -2,6 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { parseConfig } from '../src/contract/config.js';
 import { interpretTlc } from '../src/services/tla.js';
 import { interpretDafnyVerify, interpretDafnyBuild } from '../src/services/dafny.js';
 
@@ -87,4 +88,9 @@ test('dafny build: exit 0 with no output files is an error', () => {
   assert.equal(interpretDafnyBuild(exited(0), 'py', 0).status, 'error');
   assert.equal(interpretDafnyBuild(exited(0), 'py', 2).status, 'built');
   assert.equal(interpretDafnyBuild(exited(4), 'py', 0).status, 'failed');
+});
+
+test('model.cfg: what limits the search is kept, and a comment ends where TLC ends it', () => {
+  const c = parseConfig('SPECIFICATION Spec \\* note\rINVARIANT Inv\r\nCONSTRAINT Small\nSYMMETRY Perms\nCHECK_DEADLOCK FALSE\n');
+  assert.deepEqual([c.specification, c.invariants, c.limits], ['Spec', ['Inv'], ['CONSTRAINT Small', 'SYMMETRY Perms']]);
 });

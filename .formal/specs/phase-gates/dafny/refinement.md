@@ -56,7 +56,7 @@ clean sources and a contract that agrees with TLC; that is tested
 These lemmas are about `gates.dfy` on its own. That the invariants hold in the
 model is checked by TLC, for the constants in `model.cfg`.
 
-`dafny verify`: 86 verified, 0 errors.
+`dafny verify`: 87 verified, 0 errors.
 
 ## Findings made during refinement
 

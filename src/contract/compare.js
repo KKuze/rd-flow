@@ -11,9 +11,12 @@
 //   - no action may allow anything else. Tried are where each action would
 //     lead without its guards (a guard translated too weakly), TLC's
 //     successors under other actions, copies of them with one variable changed
-//     (a lost conjunct or UNCHANGED), and unrelated reachable states.
+//     (a lost conjunct or UNCHANGED), both to values seen elsewhere and to
+//     ones made up from the type, and unrelated reachable states.
 //
-// Same for initial states, ASSUME and the invariants. This is a test, not a
+// Same for initial states. ASSUME has to accept the constants in model.cfg and
+// the invariants every state compared; that they reject others is not checked,
+// because the contract only gets harder to meet if they are too weak. This is a test, not a
 // proof: it covers the constants in model.cfg and the states compared. How
 // many there were is part of the result.
 
@@ -23,11 +26,16 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { constantAssignments } from './config.js';
-import { mangle, parseState, parseValue, toDafny } from './values.js';
+import { mangle, neighbours, parseState, parseValue, toDafny } from './values.js';
 
-// Up to this many reachable states all are compared; beyond it, a sample
-// from TLC's simulation mode (fixed seed, so every run picks the same).
+// Up to EXHAUSTIVE_STATES reachable states all are compared. Beyond it a sample:
+// spread over all of them in the order TLC finds them, or, where listing them
+// would take too long, over random walks of WALK steps (fixed seed, so every
+// run picks the same).
 export const EXHAUSTIVE_STATES = 1000;
+export const LISTED_STATES = 50_000;
+const WALKS = 20;
+const WALK = 300;
 const SAMPLE_STATES = 250;
 const MAX_INITIAL = 200;
 const MAX_DEVIATIONS = 5;
@@ -39,16 +47,17 @@ const REPRODUCIBLE = ['-fp', '0', '-deadlock'];
 // tlc(args, cwd) and dafny(args) return runProcess results; each tlc run needs
 // its own -metadir from the caller.
 // → { status: 'verified' | 'failed' | …, summary, details: [] }
-export function compareWithTlc({ translation, config, tlaDir, distinctStates, tlc, dafny }) {
+// timeLeft() bounds the comparison itself, which runs in this process.
+export function compareWithTlc({ translation, config, tlaDir, distinctStates, tlc, dafny, timeLeft = () => 600_000 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-flow-compare-'));
   try {
     for (const f of fs.readdirSync(tlaDir)) if (/\.(tla|cfg)$/.test(f)) fs.copyFileSync(path.join(tlaDir, f), path.join(dir, f));
     const program = compile(translation, dir, dafny);
     if (program.status) return program;
-    const { rt } = program;
+    const { rt, context } = program;
 
     const all = distinctStates <= EXHAUSTIVE_STATES;
-    const reachable = all ? dumpStates(dir, tlc) : simulateStates(dir, tlc);
+    const reachable = distinctStates <= LISTED_STATES ? dumpStates(dir, tlc) : simulateStates(dir, tlc);
     if (reachable.status) return reachable;
     const sources = pick(reachable.states, all ? Infinity : SAMPLE_STATES);
     const steps = probe(dir, tlc, translation, config, stateDisjunction(sources), 2);
@@ -56,13 +65,17 @@ export function compareWithTlc({ translation, config, tlaDir, distinctStates, tl
     const start = probe(dir, tlc, translation, config, sourceText(dir, translation.initial), 1);
     if (start.status) return start;
 
-    const deviations = check({ translation, config, rt, steps, start, others: reachable.states });
+    context.compare = () => check({ translation, config, rt, steps, start, others: reachable.states });
+    const deviations = vm.runInContext('compare()', context, { timeout: Math.max(1, Math.floor(timeLeft())) });
     const scope = `${steps.initial.length}${all ? '' : ` of ${distinctStates}`} states and ${steps.edges.length} steps`;
     if (deviations.length) {
       return { status: 'failed', summary: `the translated contract differs from TLC: ${deviations[0]}`, details: deviations };
     }
     return { status: 'verified', summary: `contract agrees with TLC on ${scope}${all ? '' : ' (sampled)'}`, details: [] };
   } catch (err) {
+    if (err.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+      return { status: 'timeout', summary: 'comparing the contract with TLC did not finish in time; smaller constants in model.cfg help', details: [] };
+    }
     // Values or names the comparison cannot carry across: no verdict.
     return { status: 'error', summary: `could not compare the contract with TLC: ${err.message}`, details: [] };
   } finally {
@@ -92,9 +105,15 @@ function compile(translation, dir, dafny) {
       throw new Error(`unexpected require('${name}')`);
     },
     RdFlow_undef: () => { throw new Unspecified(); },
+    RdFlow_range: (a, b) => {
+      // Its elements differ, which adding them one by one would check.
+      const set = new context.program._dafny.Set();
+      for (let i = a; i.lte(b); i = i.plus(1)) set.push(i);
+      return set;
+    },
   });
   vm.runInContext(`${fs.readFileSync(path.join(dir, 'run.js'), 'utf8')}\n;globalThis.program = { _dafny, TLA, Model };`, context);
-  return { rt: { ...context.program, BigNumber } };
+  return { context, rt: { ...context.program, BigNumber } };
 }
 
 class Unspecified extends Error {
@@ -114,7 +133,7 @@ function dumpStates(dir, tlc) {
 function simulateStates(dir, tlc) {
   const traces = path.join(dir, 'traces');
   fs.mkdirSync(traces);
-  const run = tlc([...REPRODUCIBLE, '-simulate', `file=${path.join(traces, 't')},num=100`, '-depth', '60', '-seed', '1', '-config', 'model.cfg', 'model.tla'], dir);
+  const run = tlc([...REPRODUCIBLE, '-simulate', `file=${path.join(traces, 't')},num=${WALKS}`, '-depth', String(WALK), '-seed', '1', '-config', 'model.cfg', 'model.tla'], dir);
   const failure = toolFailure('sampling states with TLC', run);
   if (failure) return failure;
   const files = fs.readdirSync(traces).sort();
@@ -247,8 +266,7 @@ function check({ translation, config, rt, steps, start, others }) {
     }
     return values;
   });
-  const nearMisses = (s) => variables.flatMap((_, i) => seen[i]
-    .filter((v) => !_dafny.areEqual(v, s.values[i])).slice(0, 2)
+  const nearMisses = (s) => variables.flatMap((_, i) => [...seen[i].filter((v) => !_dafny.areEqual(v, s.values[i])).slice(0, 2), ...neighbours(s.values[i], variables[i].type, translation, rt)]
     .map((v) => { const values = s.values.with(i, v); return { text: `${flat(s)} with ${variables[i].name} = ${_dafny.toString(v)}`, values, value: build(values) }; }));
 
   // What each action would do without its guards (Try… in the run copy).
