@@ -2,164 +2,357 @@
 
 [![CI](https://github.com/KKuze/rd-flow/actions/workflows/ci.yml/badge.svg)](https://github.com/KKuze/rd-flow/actions/workflows/ci.yml)
 
-**Refinement-Driven Flow** — a minimum scaffold for formal-spec-driven
-feature work, oriented around
-*TLA+ → check → Dafny → prove → implement* rather than design/tasks docs.
+**English** | [日本語](README.ja.md)
 
-This is an extensible **prototype**, not a finished product. The goal is
-to lock in the right boundaries (skills / services / artefacts) so that
-future work — multi-agent support, deeper tool integration —
-plugs in without re-architecting.
+rd-flow (Refinement-Driven Flow) helps you find mistakes in the rules of a
+feature before you write its code. You describe the feature as a small set of
+states and operations, and two established tools check it:
+
+1. **TLA+** tries every sequence of operations within limits you choose, and
+   shows you the steps that break a rule such as "the balance never goes below
+   zero".
+2. **Dafny** proves that an algorithm for each operation does what the TLA+
+   model says.
+
+rd-flow is the command line tool around them. It installs both, translates the
+TLA+ model into what Dafny has to prove, refuses to go on while a check is
+failing or out of date, and tells you when the code or the specification
+changed after you finished. It also installs instructions (skills) for Claude
+Code, so that an agent can do the steps with you.
+
+It is a prototype: commands and file formats can still change.
+
+## When it helps
+
+| Good fit | Poor fit |
+| -------- | -------- |
+| Balances, stock, reservations, quotas | Screens and layout |
+| Approval steps, order or job states | Plain create/read/update/delete without rules |
+| Locks, queues, retries, anything where the order of events matters | Performance, or how an external service behaves |
+
+You need to read and write a little TLA+ and Dafny, or let an agent write them
+and review the result. Only [part of TLA+](docs/contract.md#supported-tla) can
+be translated; rd-flow stops with an error at anything else.
 
 ## Install
 
-From this repo:
+You need:
+
+- macOS (Apple silicon or Intel) or Linux on x64. The tool installer has no
+  Windows or Linux ARM version.
+- [Node.js](https://nodejs.org/) 20 or later, `git` and `unzip`
+- Java, for TLA+ (CI uses version 21)
+
+rd-flow is not on npm, so install it from this repository:
+
+```bash
+git clone https://github.com/KKuze/rd-flow.git
+cd rd-flow
+npm install
+npm link        # makes the `rd-flow` command available
+```
+
+If `npm link` is not allowed to write to your system, use an alias instead:
+`alias rd-flow="node /path/to/rd-flow/bin/rd-flow.js"`.
+
+Then set up the project you want to use it in:
 
 ```bash
 cd /path/to/your/project
-node /path/to/rd-flow/bin/rd-flow.js init
+rd-flow init                              # creates .formal/ and .claude/skills/
+rd-flow tools install                     # downloads TLA+ and Dafny into .formal/tools/
+echo ".formal/tools/" >> .gitignore       # keep the downloads out of git
 ```
 
-Or once published:
+The downloads are checked against known SHA-256 checksums, and nothing is
+installed outside the project. A warning that `dotnet` was not found can be
+ignored if `dafny verify` works in the example below.
+
+## Example: an account balance
+
+An account holds between 0 and `Limit`. You can deposit and withdraw. Run this
+in the project you just set up:
 
 ```bash
-npx rd-flow init
+rd-flow spec new account --title "Account balance"
+rd-flow tla scaffold account
 ```
 
-## Quick start
+### 1. Describe the rules, and let TLA+ look for a mistake
 
-```bash
-rd-flow init
-rd-flow spec new my-feature --title "My feature" --summary "..."
-rd-flow tla scaffold my-feature
-# edit .formal/specs/my-feature/tla/model.tla
-rd-flow tla check my-feature          # must pass before Dafny
-rd-flow dafny scaffold my-feature     # derives the contract from the model
-# fill in .formal/specs/my-feature/dafny/spec.dfy
-rd-flow dafny verify my-feature
-# optional: emit code in the target language
-rd-flow dafny build my-feature --target py
-rd-flow impl scaffold my-feature
-# edit .formal/specs/my-feature/implementation/mapping.md
-rd-flow validate my-feature
-rd-flow status my-feature
-rd-flow gate my-feature                # CI-friendly: exit 1 if not ready to implement
+Replace `.formal/specs/account/tla/model.tla` with:
+
+```tla
+---- MODULE model ----
+EXTENDS Integers
+
+CONSTANT Limit              \* the most one account may hold
+ASSUME Limit \in Nat
+
+VARIABLE balance
+
+Init == balance = 0
+
+Deposit(amount) ==
+    /\ balance + amount <= Limit
+    /\ balance' = balance + amount
+
+Withdraw(amount) ==
+    /\ balance' = balance - amount
+
+Next == \E amount \in 1..Limit : Deposit(amount) \/ Withdraw(amount)
+
+Spec == Init /\ [][Next]_balance
+
+Inv == balance \in 0..Limit
+====
 ```
 
-Forward steps are **gated**: you can't scaffold Dafny until TLC passes,
-or implement until Dafny verifies, and editing a checked file makes its
-result stale until re-run. `--force` overrides a gate and records it in
-`manifest.overrides`. If `tlc` / `dafny` aren't installed, the runners
-record `skipped`, which never opens a gate. `rd-flow validate` closes the
-spec only when every check is passing and fresh and `mapping.md` resolves,
-and blocks again if the spec or the mapped code changes afterwards. `tla check`,
-`dafny verify`, `dafny build` and `validate` exit 1 unless they succeed.
-See `docs/workflow.md`.
+`balance'` is the balance after the operation. `Inv` is the rule that must
+always hold.
 
-What the Dafny code has to satisfy is **translated from the TLA+ model**, not
-written by hand, and each `dafny verify` also compares the translation with
-the steps TLC computes. A model outside the supported part of TLA+ is refused
-with the position of what cannot be translated. `docs/contract.md` says what
-is supported, what is proved, and what is not.
+Replace `.formal/specs/account/tla/model.cfg`, which sets the limits of the
+search, with:
 
-## Use from an agent (MCP)
+```
+SPECIFICATION Spec
+CONSTANT Limit = 5
+INVARIANT Inv
+```
 
-`rd-flow mcp` is an MCP server that offers the same operations as tools:
+Check it:
+
+```console
+$ rd-flow tla check account
+[rd-flow] TLA+ check status: failed — safety property violated: Invariant Inv is violated. (3 states generated, 3 distinct)
+[rd-flow] report: .formal/specs/account/tla/check-report.md
+```
+
+The report shows how the rule was broken:
+
+```
+State 1: <Initial predicate>
+balance = 0
+
+State 2: <Withdraw line 16, col 5 to line 16, col 34 of module model>
+balance = -1
+```
+
+`Withdraw` never asks whether there is enough money. Add that condition to
+`model.tla`:
+
+```tla
+Withdraw(amount) ==
+    /\ amount <= balance
+    /\ balance' = balance - amount
+```
+
+```console
+$ rd-flow tla check account
+[rd-flow] TLA+ check status: passed — no error found (31 states generated, 6 distinct)
+[rd-flow] report: .formal/specs/account/tla/check-report.md
+```
+
+### 2. Prove the operations with Dafny
 
 ```bash
-cd /path/to/your/project
+rd-flow dafny scaffold account
+```
+
+This translates the model and creates `.formal/specs/account/dafny/spec.dfy`
+with one empty method per operation. Replace the three `// TODO` lines, in this
+order:
+
+| Method | Body |
+| ------ | ---- |
+| `Start` | `post := State(0);` |
+| `Deposit` | `post := State(pre.balance + amount);` |
+| `Withdraw` | `post := State(pre.balance - amount);` |
+
+```console
+$ rd-flow dafny verify account
+[rd-flow] Dafny verify status: verified — 17 verified, 0 errors; contract agrees with TLC on 6 states and 30 steps
+[rd-flow] report: .formal/specs/account/dafny/proof-report.md
+```
+
+Try a mistake, such as `pre.balance - amount - 1`: the status becomes `failed`
+and the report points at the method. Put it back and verify again before you go
+on.
+
+### 3. Write the code and connect it
+
+Write the feature in your own language, here as `src/account.js`:
+
+```js
+export const openAccount = () => 0;
+
+export function deposit(balance, amount, limit) {
+  if (balance + amount > limit) throw new Error('over the limit');
+  return balance + amount;
+}
+
+export function withdraw(balance, amount) {
+  if (amount > balance) throw new Error('insufficient balance');
+  return balance - amount;
+}
+```
+
+```bash
+rd-flow impl scaffold account
+```
+
+In `.formal/specs/account/implementation/mapping.md`, replace each
+`(file:lineno)` to say which code belongs to which part of the specification:
+
+```
+| `tla/model.tla::Inv`         | src/account.js   |       |
+| `dafny/spec.dfy::Start`      | src/account.js:1 |       |
+| `dafny/spec.dfy::Deposit`    | src/account.js:3 |       |
+| `dafny/spec.dfy::Withdraw`   | src/account.js:8 |       |
+```
+
+```console
+$ rd-flow validate account
+[rd-flow] validation status: passed — see .formal/specs/account/validation-report.md
+```
+
+The specification is now closed. If `src/account.js` changes later, `validate`
+fails until you confirm that code and specification still match:
+
+```console
+$ rd-flow validate account
+[rd-flow] validation status: blocked — see .formal/specs/account/validation-report.md
+[rd-flow] ERROR src/account.js changed since the spec was closed (mapping.md:5, 6, 7, 8) — check that spec and code still belong together, then run `rd-flow validate account --accept-code`
+```
+
+### What this example shows, and what it does not
+
+| Checked | How far |
+| ------- | ------- |
+| The balance stays between 0 and `Limit` | By TLA+, in every state the model can reach with `Limit = 5`. Not proved for other limits. |
+| Each Dafny method does what the model says | Proved for every `Limit`, and every balance and amount for which the model allows the operation. |
+| The mapping is complete and nothing changed since | Every operation has a row pointing at an existing file, and the files are the ones you confirmed. |
+
+Not checked:
+
+- **That `src/account.js` is correct.** You wrote it by hand; rd-flow only
+  records that you matched it to the specification. Test it as usual, or
+  generate code from the proved methods with `rd-flow dafny build`.
+- **That an operation is refused when it should be.** The proof covers what a
+  withdrawal does when it is allowed. The check for "insufficient balance" in
+  the code above is yours to test.
+- **That the model says what you meant.** A rule you did not write down is not
+  checked.
+- **The translation from TLA+ to Dafny itself.** It is compared with TLA+'s own
+  results on every `dafny verify`. That is a test, not a proof.
+
+[docs/contract.md](docs/contract.md) has the details.
+
+## Everyday commands
+
+```bash
+rd-flow status account      # where a specification stands, as JSON
+rd-flow gate account        # exit code 1 if it is not ready to implement
+rd-flow dafny build account --target py   # generate code (cs, java, go, js, py, cpp, rs)
+rd-flow help                # everything else
+```
+
+- A step opens only when the checks before it have passed. Editing a checked
+  file makes its result out of date until you run the check again.
+- `--force` skips that rule for one command and records that you did.
+- Checks and `validate` exit with 1 unless they succeed, so they work in CI. A
+  missing tool counts as `skipped`, which is not a success.
+
+[docs/workflow.md](docs/workflow.md) describes every step.
+
+## Use it with an AI agent
+
+`rd-flow init` puts one skill per step into `.claude/skills/`, which Claude Code
+reads by itself. To let an agent call rd-flow as tools rather than as shell
+commands, add its MCP server, from your project:
+
+```bash
 claude mcp add rd-flow -- node /path/to/rd-flow/bin/rd-flow.js mcp
 ```
 
-Run `npm install` in the rd-flow checkout first. See `docs/mcp-boundaries.md`.
+[docs/mcp-boundaries.md](docs/mcp-boundaries.md) lists the tools and how to set
+up other clients.
 
-## Dependencies
+## Update from an earlier version
 
-Node >= 20 and three runtime dependencies: [`yaml`](https://www.npmjs.com/package/yaml)
-for `manifest.yaml`, [`@modelcontextprotocol/server`](https://www.npmjs.com/package/@modelcontextprotocol/server)
-for `rd-flow mcp`, and [`bignumber.js`](https://www.npmjs.com/package/bignumber.js), which
-Dafny's compiled output needs when the contract is compared with TLC. TLA+ needs Java; Dafny
-self-contained builds need nothing else. `rd-flow tools install` fetches
-both with pinned SHA-256 checksums.
-
-## Tests
+Update rd-flow itself:
 
 ```bash
-npm test                # unit + integration (node:test, no toolchain needed)
-npm run test:conformance  # verified Dafny spec ≡ implementation (~2.5 min)
-npm run test:formal     # contract translation, with the real TLC and Dafny
-npm run test:all        # everything
-npm run smoke           # CLI end-to-end
-npm run smoke:build
-npm run smoke:tools
-npm run smoke:validate
+cd /path/to/rd-flow
+git pull
+npm install
 ```
 
-## CI
+Then, in each project that uses it:
 
-`.github/workflows/ci.yml` runs on every push to `main` and every PR:
+```bash
+rd-flow init --force
+rd-flow tools install --tool tla --force
+```
 
-| Job | What it proves |
-| --- | -------------- |
-| `test` (Linux node 20/22, macOS node 22) | `npm test` + all smoke tests |
-| `conformance` | the verified Dafny spec, compiled to JS, computes the same answers as the real code |
-| `formal` | wrong implementations and wrong translations are rejected by the real tools; re-runs TLC and Dafny on every committed spec with the pinned toolchain, rebuilds the compiled spec and checks it and the derived contract are byte-identical to the commit, re-validates closed specs, and fails if a spec was edited after its last recorded check |
+`init --force` replaces the copied files in `.formal/settings/` and
+`.claude/skills/`. If you edited them, commit first so that you can bring your
+changes back. Your specifications are not touched.
 
-`npm run verify:formal` runs the `formal` job locally (on a temp copy; the
-working tree is not touched).
+**If a specification has a hand-written Dafny contract** (there is no
+`dafny/contract.dfy` in its folder), its earlier proof no longer counts, because
+the contract now comes from the TLA+ model. Set the old file aside and move its
+bodies into a new one:
 
-A PR that edits a file cited in a closed spec's `mapping.md` (for
-`phase-gates`, most of `src/services/`) fails `formal` until someone checks
-the rows still hold, runs `rd-flow validate <spec> --accept-code` and commits
-the result.
+```bash
+rd-flow tla check <name>
+mv .formal/specs/<name>/dafny/spec.dfy .formal/specs/<name>/dafny/spec.dfy.old
+rd-flow dafny scaffold <name>
+# copy the bodies and lemmas you still need into the new spec.dfy
+rd-flow dafny verify <name>
+```
 
-## Layout
+## What is in your project
 
 ```
 .formal/
-  config.json
-  settings/
-    templates/     # copied from the package, project-tweakable
-    rules/         # per-phase prescriptive guidance
-  specs/
-    <name>/
-      brief.md
-      requirements.md
-      tla/
-      dafny/
-      implementation/
-      manifest.yaml
-      status.md
-      validation-report.md
-  steering/
-
-.claude/
-  skills/          # one folder per phase
+  config.json          timeouts and bookkeeping
+  settings/            templates and rules, yours to adapt
+  specs/<name>/        one folder per specification: requirements, tla/, dafny/,
+                       implementation/, reports and status
+  steering/            optional notes for the whole project
+  tools/               TLA+ and Dafny (do not commit)
+.claude/skills/        instructions for Claude Code
 ```
 
-## Self-verification (dogfooding)
+## Working on rd-flow itself
 
-rd-flow checks its own design with rd-flow. Specs live in `.formal/specs/`:
-
-| Spec          | What it models                                         | State |
-| ------------- | ------------------------------------------------------ | ----- |
-| `phase-gates` | gates, staleness, automatic transitions, verdicts | TLA+ passed · contract derived · Dafny verified (87) · JS conformance · validated |
+rd-flow has three runtime dependencies: [`yaml`](https://www.npmjs.com/package/yaml)
+for `manifest.yaml`, [`@modelcontextprotocol/server`](https://www.npmjs.com/package/@modelcontextprotocol/server)
+for `rd-flow mcp`, and [`bignumber.js`](https://www.npmjs.com/package/bignumber.js),
+which Dafny's compiled output needs when the contract is compared with TLA+.
 
 ```bash
-node bin/rd-flow.js init                    # regenerate ignored settings/skills
-node bin/rd-flow.js tools install
-node bin/rd-flow.js tla check phase-gates
+npm test                  # unit + integration, no TLA+ or Dafny needed
+npm run smoke:all         # the command line tool, end to end
+npm run test:conformance  # the proved Dafny spec gives the same answers as the code
+npm run test:formal       # contract translation, with the real TLA+ and Dafny
+npm run verify:formal     # re-checks the committed specifications, on a temporary copy
 ```
 
-Counter-examples TLC found are kept in each spec's `tla/properties.md` and
-replayed as regression tests (`test/phase-gates.test.js`). The Dafny spec is
-compiled to JS and compared with the real implementation over the full
-input space (`npm run test:conformance`, needs `npm install`; fails if the
-compiled spec is stale).
+`test:formal` and `verify:formal` need Java, and TLA+ and Dafny in this checkout
+(`node bin/rd-flow.js tools install`). CI runs all of these on every pull request
+and every push to `main`.
 
-## Docs
+rd-flow checks its own rules with rd-flow: which step may start when, and when
+a result is out of date. That specification is
+[`.formal/specs/phase-gates`](.formal/specs/phase-gates). A pull request that
+edits a file cited in its `mapping.md` (most of `src/services/`) fails CI until
+someone checks that the rows still hold, runs
+`rd-flow validate phase-gates --accept-code` and commits the result.
 
-- `docs/architecture.md` — three-layer design (skills / services / artefacts)
-- `docs/workflow.md`     — end-to-end walkthrough
-- `docs/contract.md`     — how the Dafny contract follows from the TLA+ model
-- `docs/mcp-boundaries.md` — the MCP server: setup, tools, design
+[docs/architecture.md](docs/architecture.md) explains how the code is organised.
+
+## License
+
+[MIT](LICENSE)
