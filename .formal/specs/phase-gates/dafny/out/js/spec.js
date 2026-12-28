@@ -1309,7 +1309,7 @@ let PhaseGates = (function() {
         if (((r).dtor_exitCode).isEqualTo(_dafny.ZERO)) {
           if (((r).dtor_counts).is_None) {
             return PhaseGates.Status.create_Error();
-          } else if ((_dafny.ZERO).isLessThan((((r).dtor_counts).dtor_value).dtor_errors)) {
+          } else if (((_dafny.ZERO).isLessThan((((r).dtor_counts).dtor_value).dtor_errors)) || (((((r).dtor_counts).dtor_value).dtor_verified).isEqualTo(_dafny.ZERO))) {
             return PhaseGates.Status.create_Failed();
           } else {
             return PhaseGates.Status.create_Verified();

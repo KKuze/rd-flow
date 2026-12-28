@@ -94,7 +94,7 @@ try {
   console.log('# missing dafny → skipped');
   installFakeDafny('gone');
   const r1 = runAllow(['dafny', 'build', SPEC, '--target', 'py', '--force']);
-  check('command exits 0 even when tool missing', r1.ok);
+  check('exits 1 when the tool is missing', r1.status === 1);
   const report1 = readFileSync(path.join(project, `.formal/specs/${SPEC}/dafny/build-report.md`), 'utf8');
   check('report shows skipped', /Status: \*\*skipped\*\*/.test(report1));
   const manifest1 = readFileSync(path.join(project, `.formal/specs/${SPEC}/manifest.yaml`), 'utf8');
@@ -142,7 +142,7 @@ try {
   execSync(`node ${BIN} advance ${SPEC} dafny-build --force`, { cwd: project });
   installFakeDafny('fail');
   const r6 = runAllow(['dafny', 'build', SPEC, '--target', 'py', '--force']);
-  check('build command itself exits 0 (failure is recorded in report)', r6.ok);
+  check('failed build exits 1', r6.status === 1);
   const report6 = readFileSync(path.join(project, `.formal/specs/${SPEC}/dafny/build-report.md`), 'utf8');
   check('report shows failed', /Status: \*\*failed\*\*/.test(report6));
   const manifest6 = readFileSync(path.join(project, `.formal/specs/${SPEC}/manifest.yaml`), 'utf8');

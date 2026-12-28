@@ -11,6 +11,7 @@ import * as dafny from './services/dafny.js';
 import * as impl from './services/implementation.js';
 import * as validate from './services/validate.js';
 import * as tools from './services/tools.js';
+import { PASSING } from './services/integrity.js';
 import { info, warn, error } from './utils/log.js';
 
 const HELP = `rd-flow — refinement-driven workflow scaffold
@@ -27,7 +28,7 @@ Usage:
   rd-flow dafny build <name> --target cs|java|go|js|py|cpp|rs
                       [--timeout <sec>] [--force]
   rd-flow impl scaffold <name> [--force]
-  rd-flow validate <name> [--strict] [--no-advance] [--json]
+  rd-flow validate <name> [--accept-code | --no-advance] [--json]
   rd-flow advance <name> <phase> [--force]
   rd-flow gate <name> [<phase>]      (exit 1 if the gate is closed; default phase: implement)
   rd-flow tools install   [--tool tla|dafny|all] [--force]
@@ -48,7 +49,11 @@ dafny-build / implement / validate also needs a fresh Dafny verification.
 --force overrides a closed gate and records it in manifest.overrides.
 
 Check verdicts: passed|verified|built, failed, error, timeout, skipped.
-Only the first group counts as success.
+Only the first group counts as success: with any other verdict \`tla check\`,
+\`dafny verify\` and \`dafny build\` exit 1, as does \`validate\` when blocked.
+
+validate remembers the mapped code of a closed spec and blocks once it
+changes; --accept-code confirms you re-checked it against the spec.
 `;
 
 export async function run(argv) {
@@ -63,7 +68,7 @@ export async function run(argv) {
   switch (cmd) {
     case 'init': {
       const opts = parseFlags(argv.slice(1));
-      install(cwd, { force: !!opts.force, agent: opts.agent || 'claude-code' });
+      install(cwd, { force: !!opts.force, agent: opts.agent });
       return;
     }
     case 'spec': {
@@ -102,6 +107,7 @@ export async function run(argv) {
         const r = tla.runCheck(cwd, name, { timeout: flagValue(opts.timeout) });
         info(`TLA+ check status: ${r.status} — ${r.summary}`);
         info(`report: ${path.relative(cwd, r.report)}`);
+        exitUnless(r.status === PASSING.tla);
         return;
       }
       throw new Error(`unknown subcommand: tla ${sub}`);
@@ -123,6 +129,7 @@ export async function run(argv) {
         const r = dafny.runVerify(cwd, name, { timeout: flagValue(opts.timeout) });
         info(`Dafny verify status: ${r.status} — ${r.summary}`);
         info(`report: ${path.relative(cwd, r.report)}`);
+        exitUnless(r.status === PASSING.dafny);
         return;
       }
       if (sub === 'build') {
@@ -135,6 +142,7 @@ export async function run(argv) {
         info(`Dafny build status: ${r.status} — ${r.summary}`);
         info(`report: ${path.relative(cwd, r.report)}`);
         if (r.outDir) info(`output: ${path.relative(cwd, r.outDir)}`);
+        exitUnless(r.status === PASSING.dafny_build);
         return;
       }
       throw new Error(`unknown subcommand: dafny ${sub}`);
@@ -154,16 +162,18 @@ export async function run(argv) {
     case 'validate': {
       ensureName(sub, 'validate');
       const opts = parseFlags(rest);
-      const r = validate.runValidate(cwd, sub, { advance: !opts['no-advance'] });
+      const r = validate.runValidate(cwd, sub, {
+        advance: !opts['no-advance'],
+        acceptCode: !!opts['accept-code'],
+      });
       if (opts.json) {
         process.stdout.write(JSON.stringify(r, null, 2) + '\n');
       } else {
         info(`validation status: ${r.status} — see ${path.relative(cwd, r.report)}`);
         for (const b of r.blockers) error(b);
       }
-      // Default exit code stays 0 so the workflow reads like the other
-      // phases; --strict turns validation into a CI gate.
-      if (opts.strict && r.status !== 'passed') process.exitCode = 1;
+      // --strict used to be needed for this; it is still accepted.
+      exitUnless(r.status === 'passed');
       return;
     }
     case 'tools': {
@@ -227,6 +237,12 @@ export async function run(argv) {
     default:
       throw new Error(`unknown command: ${cmd} (run \`rd-flow help\`)`);
   }
+}
+
+// The command itself ran (its report and manifest entry are written), but
+// scripts and CI must not read an unsuccessful verdict as success.
+function exitUnless(ok) {
+  if (!ok) process.exitCode = 1;
 }
 
 function reportOverride(gate) {

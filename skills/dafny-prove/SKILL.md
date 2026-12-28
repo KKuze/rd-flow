@@ -19,12 +19,11 @@ description: Run Dafny verification on an rd-flow spec and iterate until proofs 
    ```
 3. Read `dafny/proof-report.md`:
    - `verified` → advance to `dafny-build` (optional) or skip to
-     `implement`. If the summary carries a *nothing was verified*
-     warning, the spec has no proof obligations — treat that as a gap,
-     not a success.
+     `implement`.
    - `failed` → proof obligations did not discharge. Add lemmas /
      strengthen `ensures` / split methods. Avoid `assume`/`{:axiom}`
-     unless documented in `refinement.md`.
+     unless documented in `refinement.md`. *0 verified* means the spec
+     has no proof obligations yet: write them.
    - `error` → parse / resolution / type error; fix the program first.
    - `timeout` → split slow methods, add `{:vcs_split_on_every_assert}`,
      or raise `--timeout <sec>`.

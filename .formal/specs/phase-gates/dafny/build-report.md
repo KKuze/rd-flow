@@ -2,10 +2,10 @@
 
 - Status: **built**
 - Target: `js`
-- Last run: 2026-12-20T10:01:20.634Z
+- Last run: 2026-12-28T13:10:28.207Z
 - Summary: dafny build --target js produced 2 file(s)
 - Exit code: 0
-- Duration: 2.6s
+- Duration: 3.3s
 - Output dir: .formal/specs/phase-gates/dafny/out/js
 
 ## Artefacts

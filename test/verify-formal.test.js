@@ -12,6 +12,8 @@ import { install } from '../src/installer/install.js';
 import * as workflow from '../src/services/spec.js';
 import * as tla from '../src/services/tla.js';
 import * as dafny from '../src/services/dafny.js';
+import * as impl from '../src/services/implementation.js';
+import { runValidate } from '../src/services/validate.js';
 import { specPaths } from '../src/services/paths.js';
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'verify-formal.js');
@@ -111,4 +113,17 @@ test('an unreadable manifest is reported and later specs still run', () => {
   assert.equal(r.code, 1);
   assert.match(r.out, /FAIL manifest/);
   assert.match(r.out, /# b\n(  ok .*\n)+/);
+});
+
+test('mapped code edited after the spec was closed fails', () => {
+  const p = addSpec('a');
+  impl.scaffold(root, 'a');
+  fs.writeFileSync(path.join(root, 'impl.js'), 'one\n');
+  fs.writeFileSync(p.implementation.mapping, '| Spec | Code |\n| --- | --- |\n| `dafny/spec.dfy` | `impl.js:1` |\n');
+  assert.equal(runValidate(root, 'a').status, 'passed');
+  assert.equal(verify().code, 0);
+  fs.writeFileSync(path.join(root, 'impl.js'), 'two\n');
+  const r = verify();
+  assert.equal(r.code, 1);
+  assert.match(r.out, /FAIL validate — .*impl\.js changed since the spec was closed/);
 });

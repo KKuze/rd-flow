@@ -51,7 +51,9 @@ or implement until Dafny verifies, and editing a checked file makes its
 result stale until re-run. `--force` overrides a gate and records it in
 `manifest.overrides`. If `tlc` / `dafny` aren't installed, the runners
 record `skipped`, which never opens a gate. `rd-flow validate` closes the
-spec only when every check is passing and fresh and `mapping.md` resolves.
+spec only when every check is passing and fresh and `mapping.md` resolves,
+and blocks again if the mapped code changes afterwards. `tla check`,
+`dafny verify`, `dafny build` and `validate` exit 1 unless they succeed.
 See `docs/workflow.md`.
 
 ## Use from an agent (MCP)
@@ -97,6 +99,11 @@ npm run smoke:validate
 
 `npm run verify:formal` runs the `formal` job locally (on a temp copy; the
 working tree is not touched).
+
+A PR that edits a file cited in a closed spec's `mapping.md` (for
+`phase-gates`, most of `src/services/`) fails `formal` until someone checks
+the rows still hold, runs `rd-flow validate <spec> --accept-code` and commits
+the result.
 
 ## Layout
 

@@ -104,6 +104,11 @@ test('a spec can be driven from init to validated', async () => {
   fs.writeFileSync(mapping, '| Spec | Code |\n| --- | --- |\n| `tla/model.tla` | `impl.js:1` |\n');
   assert.equal((await ok('validate_run', { name })).ok, true);
   assert.equal((await ok('workflow_status', { name })).manifest.current_phase, 'validate');
+
+  fs.writeFileSync(path.join(root, 'impl.js'), '// changed\n');
+  assert.deepEqual((await ok('workflow_status', { name })).checks.validation.changed_code, ['impl.js']);
+  assert.equal((await ok('validate_run', { name })).ok, false);
+  assert.equal((await ok('validate_run', { name, accept_code: true })).ok, true);
   // Installer/service log lines must never reach the protocol stream.
   assert.deepEqual(protocolErrors, []);
 });

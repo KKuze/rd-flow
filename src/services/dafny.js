@@ -2,8 +2,8 @@
 // Mirror of services/tla.js so the phases stay structurally aligned.
 //
 // Verify verdicts:
-//   verified — exit 0 and "Dafny program verifier finished with N verified, 0 errors"
-//   failed   — verification errors (exit 4)
+//   verified — exit 0 and "Dafny program verifier finished with N verified, 0 errors", N > 0
+//   failed   — verification errors (exit 4), or nothing to verify (N = 0)
 //   error    — CLI / parse / resolution / compile errors, or unexpected output
 //   timeout  — exceeded the configured timeout
 //   skipped  — dafny not installed (phase incomplete)
@@ -178,8 +178,10 @@ export function interpretDafnyVerify(run) {
     if (counts.errors > 0) {
       return { status: 'failed', summary: `${counts.errors} verification error(s) despite exit 0`, counts };
     }
-    const warn = counts.verified === 0 ? ' — WARNING: nothing was verified; the spec may be vacuous' : '';
-    return { status: 'verified', summary: `${counts.verified} verified, 0 errors${warn}`, counts };
+    if (counts.verified === 0) {
+      return { status: 'failed', summary: '0 verified: spec.dfy has nothing to prove, so this run proves nothing', counts };
+    }
+    return { status: 'verified', summary: `${counts.verified} verified, 0 errors`, counts };
   }
   if (run.exitCode === 4) {
     const tally = counts ? `${counts.verified} verified, ${counts.errors} error(s)` : 'verification errors';

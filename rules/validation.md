@@ -17,7 +17,12 @@ Rules:
    trusting a stale green.
 3. A `skipped` check (tool not installed) is *not* a pass. Install the
    tool and re-run.
-4. Capture any remaining gaps as `blockers` on the manifest rather than
+4. Mapped code that changed after the spec was closed is a blocker. Re-read
+   the changed file against every row that cites it (fixing line numbers
+   that moved) before confirming with `rd-flow validate <name>
+   --accept-code`. If the code no longer matches the spec, fix the code or
+   take the spec back through its phases instead.
+5. Capture any remaining gaps as `blockers` on the manifest rather than
    silently closing the spec. Never force the phase forward with
    `rd-flow advance` to get past a blocker — fix the blocker.
 
