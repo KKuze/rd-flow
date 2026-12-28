@@ -28,7 +28,7 @@ test('recorded tool output is what the tools print', () => {
       distinctStates: 6,
       tlc: (args, cwd) => {
         const r = tlc(args, cwd);
-        for (const f of ['states.dump', 'probe1.dot', 'probe2.dot']) if (fs.existsSync(path.join(cwd, f))) keep(path.join(cwd, f), f);
+        for (const f of ['states.dump', 'probe1.dot', 'probe2.dot', 'enabled.dot']) if (fs.existsSync(path.join(cwd, f))) keep(path.join(cwd, f), f);
         return r;
       },
       dafny: (args) => {

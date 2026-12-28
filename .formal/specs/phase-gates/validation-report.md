@@ -1,7 +1,7 @@
 # Validation Report — phase-gates
 
 - Status: **passed**
-- Last run: 2026-12-28T16:18:52.244Z
+- Last run: 2026-12-28T16:55:07.116Z
 - Summary: 25 mapping row(s) verified
 
 ## Blockers

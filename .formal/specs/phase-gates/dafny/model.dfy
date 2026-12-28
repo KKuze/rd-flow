@@ -6,6 +6,9 @@ module TLA {
   // A value TLC names but does not interpret (None = None in the .cfg).
   datatype ModelValue = ModelValue(name: string)
 
+  // What an operation answers: the state after it, or that it cannot happen.
+  datatype Outcome<S> = Done(state: S) | Refused
+
   // The value TLA+ leaves unspecified: it exists, and that is all.
   // It depends on what was asked for, so nothing makes two of them equal.
   ghost function Undef<A, V(00)>(what: string, args: A): V {

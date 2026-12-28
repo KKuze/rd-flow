@@ -253,40 +253,76 @@ module PhaseGates {
                   nothing, nothing, nothing, "tla-model", "open");
   }
 
-  method Edit(consts: Constants, pre: State, f: string, v: TLA.ModelValue) returns (post: State)
+  method Edit(consts: Constants, pre: State, f: string, v: TLA.ModelValue) returns (outcome: TLA.Outcome<State>)
     requires Assumptions(consts) && Invariant(consts, pre)
-    requires f in Files(consts) && v != TLA.At(pre.content, f)
-    ensures Model.Edit(consts, pre, post, f, v)
-  {
-    post := pre.(content := pre.content[f := v]);
-  }
-
-  method StartCheck(consts: Constants, pre: State, c: string) returns (post: State)
-    requires Assumptions(consts) && Invariant(consts, pre)
-    requires c in {"tla", "dafny"} && TLA.At(pre.running, c) == NoSnapshot(consts)
-    ensures Model.StartCheck(consts, pre, post, c)
+    ensures outcome.Done? ==> f in Files(consts) && v in consts.Contents && Model.Edit(consts, pre, outcome.state, f, v)
+    ensures outcome.Refused? ==> !(f in Files(consts) && v in consts.Contents && v != TLA.At(pre.content, f))
   {
     InvariantIsUsable(consts, pre);
-    post := StartCheckStep(consts, pre, c);
+    outcome := EditStep(consts, pre, f, v);
   }
 
-  method StartCheckStep(consts: Constants, pre: State, c: string) returns (post: State)
+  method EditStep(consts: Constants, pre: State, f: string, v: TLA.ModelValue) returns (outcome: TLA.Outcome<State>)
     requires Usable(consts, pre)
-    requires c in {"tla", "dafny"} && TLA.At(pre.running, c) == NoSnapshot(consts)
-    ensures Model.StartCheck(consts, pre, post, c)
+    ensures outcome.Done? ==> f in Files(consts) && v in consts.Contents && Model.Edit(consts, pre, outcome.state, f, v)
+    ensures outcome.Refused? ==> !(f in Files(consts) && v in consts.Contents && v != TLA.At(pre.content, f))
   {
-    SnapIsSnapshot(consts, pre, c);
-    post := pre.(running := pre.running[c := Snap(consts, pre, c)]);
+    if f !in {"tla", "dfy"} || v !in consts.Contents || v == pre.content[f] {
+      return TLA.Refused;
+    }
+    return TLA.Done(pre.(content := pre.content[f := v]));
   }
 
-  method StartBuild(consts: Constants, pre: State) returns (post: State)
+  method StartCheck(consts: Constants, pre: State, c: string) returns (outcome: TLA.Outcome<State>)
     requires Assumptions(consts) && Invariant(consts, pre)
-    requires TLA.At(pre.running, "build") == NoSnapshot(consts)
-    ensures Model.StartBuild(consts, pre, post)
+    ensures outcome.Done? ==> c in {"tla", "dafny"} && Model.StartCheck(consts, pre, outcome.state, c)
+    ensures outcome.Refused? ==> !(c in {"tla", "dafny"} && TLA.At(pre.running, c) == NoSnapshot(consts))
   {
     InvariantIsUsable(consts, pre);
+    outcome := StartCheckStep(consts, pre, c);
+  }
+
+  method StartCheckStep(consts: Constants, pre: State, c: string) returns (outcome: TLA.Outcome<State>)
+    requires Usable(consts, pre)
+    ensures outcome.Done? ==> c in {"tla", "dafny"} && Model.StartCheck(consts, pre, outcome.state, c)
+    ensures outcome.Refused? ==> !(c in {"tla", "dafny"} && TLA.At(pre.running, c) == NoSnapshot(consts))
+  {
+    if c !in {"tla", "dafny"} || !Idle(consts, pre, c) {
+      return TLA.Refused;
+    }
+    SnapIsSnapshot(consts, pre, c);
+    return TLA.Done(pre.(running := pre.running[c := Snap(consts, pre, c)]));
+  }
+
+  // No run of c is in flight.
+  predicate Idle(consts: Constants, s: State, c: string)
+    requires Shaped(s) && c in {"tla", "dafny", "build"}
+    ensures Idle(consts, s, c) <==> TLA.At(s.running, c) == NoSnapshot(consts)
+  {
+    var none := map["tla" := consts.None, "dfy" := consts.None];
+    assert none == NoSnapshot(consts);
+    s.running[c] == none
+  }
+
+  method StartBuild(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)
+    requires Assumptions(consts) && Invariant(consts, pre)
+    ensures outcome.Done? ==> Model.StartBuild(consts, pre, outcome.state)
+    ensures outcome.Refused? ==> TLA.At(pre.running, "build") != NoSnapshot(consts)
+  {
+    InvariantIsUsable(consts, pre);
+    outcome := StartBuildStep(consts, pre);
+  }
+
+  method StartBuildStep(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)
+    requires Usable(consts, pre)
+    ensures outcome.Done? ==> Model.StartBuild(consts, pre, outcome.state)
+    ensures outcome.Refused? ==> TLA.At(pre.running, "build") != NoSnapshot(consts)
+  {
+    if !Idle(consts, pre, "build") {
+      return TLA.Refused;
+    }
     SnapIsSnapshot(consts, pre, "build");
-    post := pre.(running := pre.running["build" := Snap(consts, pre, "build")]);
+    return TLA.Done(pre.(running := pre.running["build" := Snap(consts, pre, "build")]));
   }
 
   // The verdict is recorded with the hash taken at the start.
@@ -333,14 +369,31 @@ module PhaseGates {
     assert FinishCheck_own(consts, pre, c, v) <==> Fresh(consts, recorded, c);
   }
 
-  method FinishCheck(consts: Constants, pre: State, c: string, v: string) returns (post: State)
+  // The verdicts a check can end with.
+  predicate Ends(c: string, v: string) {
+    c in {"tla", "dafny", "build"} &&
+    v in {"failed", "skipped", if c == "tla" then "passed" else if c == "dafny" then "verified" else "built"}
+  }
+
+  lemma EndsIsVerdict(consts: Constants, c: string, v: string)
+    ensures Ends(c, v) <==> c in Checks(consts) && v in Verdicts(consts, c)
+  {
+    NamesDiffer();
+    PassingIs(consts);
+  }
+
+  method FinishCheck(consts: Constants, pre: State, c: string, v: string) returns (outcome: TLA.Outcome<State>)
     requires Assumptions(consts) && Invariant(consts, pre)
-    requires c in Checks(consts) && v in Verdicts(consts, c)
-    requires TLA.At(pre.running, c) != NoSnapshot(consts)
-    ensures Model.FinishCheck(consts, pre, post, c, v)
+    ensures outcome.Done? ==> c in Checks(consts) && v in Verdicts(consts, c) && Model.FinishCheck(consts, pre, outcome.state, c, v)
+    ensures outcome.Refused? ==> !(c in Checks(consts) && v in Verdicts(consts, c) && TLA.At(pre.running, c) != NoSnapshot(consts))
   {
     InvariantIsUsable(consts, pre);
-    post := FinishCheckStep(consts, pre, c, v);
+    EndsIsVerdict(consts, c, v);
+    if !Ends(c, v) || Idle(consts, pre, c) {
+      return TLA.Refused;
+    }
+    var post := FinishCheckStep(consts, pre, c, v);
+    return TLA.Done(post);
   }
 
   method FinishCheckStep(consts: Constants, pre: State, c: string, v: string) returns (post: State)
@@ -363,13 +416,31 @@ module PhaseGates {
       entry := if moved then "open" else pre.entry);
   }
 
-  method Enter(consts: Constants, pre: State, p: string) returns (post: State)
+  predicate CanEnter(p: string) {
+    p in {"tla-model", "dafny-refine", "dafny-prove", "dafny-build", "implement"}
+  }
+
+  lemma EnterableIs(consts: Constants, p: string)
+    ensures CanEnter(p) <==> p in Enterable(consts)
+  {
+    PhasesAre(consts, "validate");
+    if CanEnter(p) {
+      PhasesAre(consts, p);
+    }
+  }
+
+  method Enter(consts: Constants, pre: State, p: string) returns (outcome: TLA.Outcome<State>)
     requires Assumptions(consts) && Invariant(consts, pre)
-    requires p in Enterable(consts)
-    ensures Model.Enter(consts, pre, post, p)
+    ensures outcome.Done? ==> p in Enterable(consts) && Model.Enter(consts, pre, outcome.state, p)
+    ensures outcome.Refused? ==> p !in Enterable(consts)
   {
     InvariantIsUsable(consts, pre);
-    post := EnterStep(consts, pre, p);
+    EnterableIs(consts, p);
+    if !CanEnter(p) {
+      return TLA.Refused;
+    }
+    var post := EnterStep(consts, pre, p);
+    return TLA.Done(post);
   }
 
   method EnterStep(consts: Constants, pre: State, p: string) returns (post: State)
@@ -386,23 +457,37 @@ module PhaseGates {
     post := pre.(phase := PhaseName(after.phase), entry := if after.overrides == [] then "open" else "forced");
   }
 
-  method Validate(consts: Constants, pre: State) returns (post: State)
+  method Validate(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)
     requires Assumptions(consts) && Invariant(consts, pre)
-    requires GateOpen(consts, pre, "validate") && TLA.At(pre.status, "build") != "failed"
-    ensures Model.Validate(consts, pre, post)
+    ensures outcome.Done? ==> Model.Validate(consts, pre, outcome.state)
+    ensures outcome.Refused? ==> !(GateOpen(consts, pre, "validate") && TLA.At(pre.status, "build") != "failed")
   {
     InvariantIsUsable(consts, pre);
-    post := ValidateStep(consts, pre);
+    outcome := ValidateStep(consts, pre);
   }
 
-  method ValidateStep(consts: Constants, pre: State) returns (post: State)
+  // Refused exactly when G.ValidateSpec refuses, which is what the JavaScript
+  // is compared with.
+  method ValidateStep(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)
     requires Usable(consts, pre)
-    requires GateOpen(consts, pre, "validate") && TLA.At(pre.status, "build") != "failed"
-    ensures Model.Validate(consts, pre, post)
+    ensures outcome.Done? ==> Model.Validate(consts, pre, outcome.state)
+    ensures outcome.Refused? ==> !(GateOpen(consts, pre, "validate") && TLA.At(pre.status, "build") != "failed")
   {
     GateAgrees(consts, pre, "validate");
     PhasesAre(consts, "validate");
-    var after := G.ValidateSpec(Abs(consts, pre)).value;
-    post := pre.(phase := PhaseName(after.phase), entry := "open");
+    FailedMeansFailed(pre.status["build"]);
+    var after := G.ValidateSpec(Abs(consts, pre));
+    if after.None? {
+      return TLA.Refused;
+    }
+    return TLA.Done(pre.(phase := PhaseName(after.value.phase), entry := "open"));
+  }
+
+  lemma FailedMeansFailed(s: string)
+    requires s in Known()
+    ensures StatusOf(s) == G.Failed <==> s == "failed"
+  {
+    assert |"passed"| == |"failed"| == 6 && "passed"[0] != "failed"[0];
+    assert |"pending"| == |"skipped"| == 7 && |"verified"| == 8 && |"built"| == 5;
   }
 }

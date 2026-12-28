@@ -17,13 +17,35 @@ unprovable.
 
 ## What is proved
 
-For each action `A` with parameters `p`, for **every** state and every value
-of the constants, not only those in `model.cfg`:
+For each action `A` with parameters `p`, for **every** state, every value of
+the constants (not only those in `model.cfg`) and every value of `p`, *given*
+the ASSUMEs and the invariants of `model.cfg`, the method returns one of:
 
-- *given* the ASSUMEs, the invariants of `model.cfg`, `p` within its bounds,
-  and that `A(p)` can happen in the state `pre`,
-- the method returns a state `post` such that `A(p)` is a step from `pre` to
-  `post`.
+- `TLA.Done(state)`: `p` is within its bounds, and `A(p)` is a step from `pre`
+  to `state`.
+- `TLA.Refused`: `p` is outside its bounds, or no step `A(p)` exists from `pre`.
+
+So the check whether an action can happen now is part of what is proved. With
+
+```tla
+Withdraw(a) == a <= balance /\ balance' = balance - a
+Next == \E a \in 1..Max : Withdraw(a) \/ …
+```
+
+an implementation that pays out more than the balance does not verify, and
+neither does one that refuses an amount the model allows:
+
+```dafny
+method Withdraw(consts: Constants, pre: State, a: int) returns (outcome: TLA.Outcome<State>)
+  …
+{
+  if a < 1 || a > consts.Max || a > pre.balance { return TLA.Refused; }
+  return TLA.Done(State(pre.balance - a));
+}
+```
+
+The contract asks nothing of the caller about the action or its arguments.
+What it still assumes is that `pre` satisfies the invariant.
 
 `Start` returns a state that satisfies the initial predicate.
 
@@ -63,7 +85,9 @@ make it right, so:
    of `model.dfy` has to accept each step TLC takes from the original model,
    and to reject the others: what each action would do without its guards,
    steps with one variable changed, and unrelated states. The same goes for
-   initial states. The invariants have to hold in every state compared, and
+   initial states. For each argument an action can be given, TLC's own
+   `ENABLED` has to agree on whether the action can happen, which is what
+   decides between `Done` and `Refused`. The invariants have to hold in every state compared, and
    ASSUME for the constants in `model.cfg`; whether they reject enough is not
    checked, because one that is too weak only makes the contract harder to
    meet. Up to 1,000 reachable states all are compared, above that a fixed

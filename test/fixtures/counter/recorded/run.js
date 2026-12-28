@@ -1314,6 +1314,54 @@ let TLA = (function() {
       };
     }
   }
+
+  $module.Outcome = class Outcome {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Done(state) {
+      let $dt = new Outcome(0);
+      $dt.state = state;
+      return $dt;
+    }
+    static create_Refused() {
+      let $dt = new Outcome(1);
+      return $dt;
+    }
+    get is_Done() { return this.$tag === 0; }
+    get is_Refused() { return this.$tag === 1; }
+    get dtor_state() { return this.state; }
+    toString() {
+      if (this.$tag === 0) {
+        return "TLA.Outcome.Done" + "(" + _dafny.toString(this.state) + ")";
+      } else if (this.$tag === 1) {
+        return "TLA.Outcome.Refused";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.state, other.state);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return TLA.Outcome.create_Refused();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Outcome.Default();
+        }
+      };
+    }
+  }
   return $module;
 })(); // end of module TLA
 let Model = (function() {
@@ -1353,14 +1401,24 @@ let Model = (function() {
         return ((RdFlow_range(_dafny.ZERO, ((pre).dtor_n).minus(_dafny.ONE))).contains(_0_m)) && (((post).dtor_n).isEqualTo(_0_m));
       }))) && (_dafny.areEqual((post).dtor_last, (pre).dtor_last));
     };
-    static Step__Step(consts, pre, post) {
-      return _dafny.Quantifier(((consts).dtor_Callers).Elements, false, function (_exists_var_0) {
-        let _0_c = _exists_var_0;
-        return (((consts).dtor_Callers).contains(_0_c)) && (Model.__default.Step(consts, pre, post, _0_c));
-      });
+    static RdFlowSteps__Step(consts, pre, post) {
+      return function () {
+        let _coll0 = new _dafny.Set();
+        for (const _compr_0 of ((consts).dtor_Callers).Elements) {
+          let _0_c = _compr_0;
+          if ((((consts).dtor_Callers).contains(_0_c)) && (Model.__default.Step(consts, pre, post, _0_c))) {
+            _coll0.add(Model.RdFlowArgs__Step.create_RdFlowArgs__Step(_0_c));
+          }
+        }
+        return _coll0;
+      }();
     };
-    static Step__Reset(consts, pre, post) {
-      return Model.__default.Reset(consts, pre, post);
+    static RdFlowSteps__Reset(consts, pre, post) {
+      if (Model.__default.Reset(consts, pre, post)) {
+        return _dafny.Set.fromElements(Model.RdFlowArgs__Reset.create_RdFlowArgs__Reset());
+      } else {
+        return _dafny.Set.fromElements();
+      }
     };
     static Try0__Step(consts, pre) {
       return function () {
@@ -1470,6 +1528,88 @@ let Model = (function() {
       return class {
         static get Default() {
           return State.Default();
+        }
+      };
+    }
+  }
+
+  $module.RdFlowArgs__Step = class RdFlowArgs__Step {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_RdFlowArgs__Step(c) {
+      let $dt = new RdFlowArgs__Step(0);
+      $dt.c = c;
+      return $dt;
+    }
+    get is_RdFlowArgs__Step() { return this.$tag === 0; }
+    get dtor_c() { return this.c; }
+    toString() {
+      if (this.$tag === 0) {
+        return "Model.RdFlowArgs_Step.RdFlowArgs_Step" + "(" + _dafny.toString(this.c) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.c, other.c);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Model.RdFlowArgs__Step.create_RdFlowArgs__Step(TLA.ModelValue.Default());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return RdFlowArgs__Step.Default();
+        }
+      };
+    }
+  }
+
+  $module.RdFlowArgs__Reset = class RdFlowArgs__Reset {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_RdFlowArgs__Reset() {
+      let $dt = new RdFlowArgs__Reset(0);
+      return $dt;
+    }
+    get is_RdFlowArgs__Reset() { return this.$tag === 0; }
+    static get AllSingletonConstructors() {
+      return this.AllSingletonConstructors_();
+    }
+    static *AllSingletonConstructors_() {
+      yield RdFlowArgs__Reset.create_RdFlowArgs__Reset();
+    }
+    toString() {
+      if (this.$tag === 0) {
+        return "Model.RdFlowArgs_Reset.RdFlowArgs_Reset";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Model.RdFlowArgs__Reset.create_RdFlowArgs__Reset();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return RdFlowArgs__Reset.Default();
         }
       };
     }

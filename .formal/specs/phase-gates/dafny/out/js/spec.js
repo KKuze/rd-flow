@@ -1228,6 +1228,54 @@ let TLA = (function() {
       };
     }
   }
+
+  $module.Outcome = class Outcome {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Done(state) {
+      let $dt = new Outcome(0);
+      $dt.state = state;
+      return $dt;
+    }
+    static create_Refused() {
+      let $dt = new Outcome(1);
+      return $dt;
+    }
+    get is_Done() { return this.$tag === 0; }
+    get is_Refused() { return this.$tag === 1; }
+    get dtor_state() { return this.state; }
+    toString() {
+      if (this.$tag === 0) {
+        return "TLA.Outcome.Done" + "(" + _dafny.toString(this.state) + ")";
+      } else if (this.$tag === 1) {
+        return "TLA.Outcome.Refused";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.state, other.state);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return TLA.Outcome.create_Refused();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Outcome.Default();
+        }
+      };
+    }
+  }
   return $module;
 })(); // end of module TLA
 let Model = (function() {
@@ -2596,32 +2644,94 @@ let PhaseGates = (function() {
       return post;
     }
     static Edit(consts, pre, f, v) {
-      let post = Model.State.Default();
-      let _0_dt__update__tmp_h0 = pre;
-      let _1_dt__update_hcontent_h0 = ((pre).dtor_content).update(f, v);
-      post = Model.State.create_State(_1_dt__update_hcontent_h0, (_0_dt__update__tmp_h0).dtor_status, (_0_dt__update__tmp_h0).dtor_hash, (_0_dt__update__tmp_h0).dtor_examined, (_0_dt__update__tmp_h0).dtor_running, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry);
-      return post;
+      let outcome = TLA.Outcome.Default();
+      let _out0;
+      _out0 = PhaseGates.__default.EditStep(consts, pre, f, v);
+      outcome = _out0;
+      return outcome;
+    }
+    static EditStep(consts, pre, f, v) {
+      let outcome = TLA.Outcome.Default();
+      if (((!(_dafny.Set.fromElements(_dafny.Seq.UnicodeFromString("tla"), _dafny.Seq.UnicodeFromString("dfy"))).contains(f)) || (!((consts).dtor_Contents).contains(v))) || (_dafny.areEqual(v, ((pre).dtor_content).get(f)))) {
+        outcome = TLA.Outcome.create_Refused();
+        return outcome;
+      }
+      let _pat_let_tv0 = pre;
+      let _pat_let_tv1 = f;
+      let _pat_let_tv2 = v;
+      outcome = TLA.Outcome.create_Done(function (_pat_let9_0) {
+  return function (_0_dt__update__tmp_h0) {
+    return function (_pat_let10_0) {
+      return function (_1_dt__update_hcontent_h0) {
+        return Model.State.create_State(_1_dt__update_hcontent_h0, (_0_dt__update__tmp_h0).dtor_status, (_0_dt__update__tmp_h0).dtor_hash, (_0_dt__update__tmp_h0).dtor_examined, (_0_dt__update__tmp_h0).dtor_running, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry);
+      }(_pat_let10_0);
+    }(((_pat_let_tv0).dtor_content).update(_pat_let_tv1, _pat_let_tv2));
+  }(_pat_let9_0);
+}(pre));
+      return outcome;
+      return outcome;
     }
     static StartCheck(consts, pre, c) {
-      let post = Model.State.Default();
+      let outcome = TLA.Outcome.Default();
       let _out0;
       _out0 = PhaseGates.__default.StartCheckStep(consts, pre, c);
-      post = _out0;
-      return post;
+      outcome = _out0;
+      return outcome;
     }
     static StartCheckStep(consts, pre, c) {
-      let post = Model.State.Default();
-      let _0_dt__update__tmp_h0 = pre;
-      let _1_dt__update_hrunning_h0 = ((pre).dtor_running).update(c, PhaseGates.__default.Snap(consts, pre, c));
-      post = Model.State.create_State((_0_dt__update__tmp_h0).dtor_content, (_0_dt__update__tmp_h0).dtor_status, (_0_dt__update__tmp_h0).dtor_hash, (_0_dt__update__tmp_h0).dtor_examined, _1_dt__update_hrunning_h0, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry);
-      return post;
+      let outcome = TLA.Outcome.Default();
+      if ((!(_dafny.Set.fromElements(_dafny.Seq.UnicodeFromString("tla"), _dafny.Seq.UnicodeFromString("dafny"))).contains(c)) || (!(PhaseGates.__default.Idle(consts, pre, c)))) {
+        outcome = TLA.Outcome.create_Refused();
+        return outcome;
+      }
+      let _pat_let_tv0 = pre;
+      let _pat_let_tv1 = c;
+      let _pat_let_tv2 = consts;
+      let _pat_let_tv3 = pre;
+      let _pat_let_tv4 = c;
+      outcome = TLA.Outcome.create_Done(function (_pat_let11_0) {
+  return function (_0_dt__update__tmp_h0) {
+    return function (_pat_let12_0) {
+      return function (_1_dt__update_hrunning_h0) {
+        return Model.State.create_State((_0_dt__update__tmp_h0).dtor_content, (_0_dt__update__tmp_h0).dtor_status, (_0_dt__update__tmp_h0).dtor_hash, (_0_dt__update__tmp_h0).dtor_examined, _1_dt__update_hrunning_h0, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry);
+      }(_pat_let12_0);
+    }(((_pat_let_tv0).dtor_running).update(_pat_let_tv1, PhaseGates.__default.Snap(_pat_let_tv2, _pat_let_tv3, _pat_let_tv4)));
+  }(_pat_let11_0);
+}(pre));
+      return outcome;
+      return outcome;
     }
+    static Idle(consts, s, c) {
+      let _0_none = _dafny.Map.Empty.slice().updateUnsafe(_dafny.Seq.UnicodeFromString("tla"),(consts).dtor_None).updateUnsafe(_dafny.Seq.UnicodeFromString("dfy"),(consts).dtor_None);
+      return (((s).dtor_running).get(c)).equals(_0_none);
+    };
     static StartBuild(consts, pre) {
-      let post = Model.State.Default();
-      let _0_dt__update__tmp_h0 = pre;
-      let _1_dt__update_hrunning_h0 = ((pre).dtor_running).update(_dafny.Seq.UnicodeFromString("build"), PhaseGates.__default.Snap(consts, pre, _dafny.Seq.UnicodeFromString("build")));
-      post = Model.State.create_State((_0_dt__update__tmp_h0).dtor_content, (_0_dt__update__tmp_h0).dtor_status, (_0_dt__update__tmp_h0).dtor_hash, (_0_dt__update__tmp_h0).dtor_examined, _1_dt__update_hrunning_h0, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry);
-      return post;
+      let outcome = TLA.Outcome.Default();
+      let _out0;
+      _out0 = PhaseGates.__default.StartBuildStep(consts, pre);
+      outcome = _out0;
+      return outcome;
+    }
+    static StartBuildStep(consts, pre) {
+      let outcome = TLA.Outcome.Default();
+      if (!(PhaseGates.__default.Idle(consts, pre, _dafny.Seq.UnicodeFromString("build")))) {
+        outcome = TLA.Outcome.create_Refused();
+        return outcome;
+      }
+      let _pat_let_tv0 = pre;
+      let _pat_let_tv1 = consts;
+      let _pat_let_tv2 = pre;
+      outcome = TLA.Outcome.create_Done(function (_pat_let13_0) {
+  return function (_0_dt__update__tmp_h0) {
+    return function (_pat_let14_0) {
+      return function (_1_dt__update_hrunning_h0) {
+        return Model.State.create_State((_0_dt__update__tmp_h0).dtor_content, (_0_dt__update__tmp_h0).dtor_status, (_0_dt__update__tmp_h0).dtor_hash, (_0_dt__update__tmp_h0).dtor_examined, _1_dt__update_hrunning_h0, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry);
+      }(_pat_let14_0);
+    }(((_pat_let_tv0).dtor_running).update(_dafny.Seq.UnicodeFromString("build"), PhaseGates.__default.Snap(_pat_let_tv1, _pat_let_tv2, _dafny.Seq.UnicodeFromString("build"))));
+  }(_pat_let13_0);
+}(pre));
+      return outcome;
+      return outcome;
     }
     static Recorded(pre, c, v) {
       let _0_dt__update__tmp_h0 = pre;
@@ -2629,12 +2739,22 @@ let PhaseGates = (function() {
       let _2_dt__update_hstatus_h0 = ((pre).dtor_status).update(c, v);
       return Model.State.create_State((_0_dt__update__tmp_h0).dtor_content, _2_dt__update_hstatus_h0, _1_dt__update_hhash_h0, (_0_dt__update__tmp_h0).dtor_examined, (_0_dt__update__tmp_h0).dtor_running, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry);
     };
+    static Ends(c, v) {
+      return ((_dafny.Set.fromElements(_dafny.Seq.UnicodeFromString("tla"), _dafny.Seq.UnicodeFromString("dafny"), _dafny.Seq.UnicodeFromString("build"))).contains(c)) && ((_dafny.Set.fromElements(_dafny.Seq.UnicodeFromString("failed"), _dafny.Seq.UnicodeFromString("skipped"), ((_dafny.areEqual(c, _dafny.Seq.UnicodeFromString("tla"))) ? (_dafny.Seq.UnicodeFromString("passed")) : (((_dafny.areEqual(c, _dafny.Seq.UnicodeFromString("dafny"))) ? (_dafny.Seq.UnicodeFromString("verified")) : (_dafny.Seq.UnicodeFromString("built"))))))).contains(v));
+    };
     static FinishCheck(consts, pre, c, v) {
-      let post = Model.State.Default();
+      let outcome = TLA.Outcome.Default();
+      if ((!(PhaseGates.__default.Ends(c, v))) || (PhaseGates.__default.Idle(consts, pre, c))) {
+        outcome = TLA.Outcome.create_Refused();
+        return outcome;
+      }
+      let _0_post;
       let _out0;
       _out0 = PhaseGates.__default.FinishCheckStep(consts, pre, c, v);
-      post = _out0;
-      return post;
+      _0_post = _out0;
+      outcome = TLA.Outcome.create_Done(_0_post);
+      return outcome;
+      return outcome;
     }
     static FinishCheckStep(consts, pre, c, v) {
       let post = Model.State.Default();
@@ -2654,12 +2774,22 @@ let PhaseGates = (function() {
       post = Model.State.create_State((_4_dt__update__tmp_h0).dtor_content, (_4_dt__update__tmp_h0).dtor_status, (_4_dt__update__tmp_h0).dtor_hash, _8_dt__update_hexamined_h0, _7_dt__update_hrunning_h0, _6_dt__update_hphase_h0, _5_dt__update_hentry_h0);
       return post;
     }
+    static CanEnter(p) {
+      return (_dafny.Set.fromElements(_dafny.Seq.UnicodeFromString("tla-model"), _dafny.Seq.UnicodeFromString("dafny-refine"), _dafny.Seq.UnicodeFromString("dafny-prove"), _dafny.Seq.UnicodeFromString("dafny-build"), _dafny.Seq.UnicodeFromString("implement"))).contains(p);
+    };
     static Enter(consts, pre, p) {
-      let post = Model.State.Default();
+      let outcome = TLA.Outcome.Default();
+      if (!(PhaseGates.__default.CanEnter(p))) {
+        outcome = TLA.Outcome.create_Refused();
+        return outcome;
+      }
+      let _0_post;
       let _out0;
       _out0 = PhaseGates.__default.EnterStep(consts, pre, p);
-      post = _out0;
-      return post;
+      _0_post = _out0;
+      outcome = TLA.Outcome.create_Done(_0_post);
+      return outcome;
+      return outcome;
     }
     static EnterStep(consts, pre, p) {
       let post = Model.State.Default();
@@ -2672,21 +2802,36 @@ let PhaseGates = (function() {
       return post;
     }
     static Validate(consts, pre) {
-      let post = Model.State.Default();
+      let outcome = TLA.Outcome.Default();
       let _out0;
       _out0 = PhaseGates.__default.ValidateStep(consts, pre);
-      post = _out0;
-      return post;
+      outcome = _out0;
+      return outcome;
     }
     static ValidateStep(consts, pre) {
-      let post = Model.State.Default();
+      let outcome = TLA.Outcome.Default();
       let _0_after;
-      _0_after = (Gates.__default.ValidateSpec(PhaseGates.__default.Abs(consts, pre))).dtor_value;
-      let _1_dt__update__tmp_h0 = pre;
-      let _2_dt__update_hentry_h0 = _dafny.Seq.UnicodeFromString("open");
-      let _3_dt__update_hphase_h0 = PhaseGates.__default.PhaseName((_0_after).dtor_phase);
-      post = Model.State.create_State((_1_dt__update__tmp_h0).dtor_content, (_1_dt__update__tmp_h0).dtor_status, (_1_dt__update__tmp_h0).dtor_hash, (_1_dt__update__tmp_h0).dtor_examined, (_1_dt__update__tmp_h0).dtor_running, _3_dt__update_hphase_h0, _2_dt__update_hentry_h0);
-      return post;
+      _0_after = Gates.__default.ValidateSpec(PhaseGates.__default.Abs(consts, pre));
+      if ((_0_after).is_None) {
+        outcome = TLA.Outcome.create_Refused();
+        return outcome;
+      }
+      let _pat_let_tv0 = _0_after;
+      outcome = TLA.Outcome.create_Done(function (_pat_let15_0) {
+  return function (_1_dt__update__tmp_h0) {
+    return function (_pat_let16_0) {
+      return function (_2_dt__update_hentry_h0) {
+        return function (_pat_let17_0) {
+          return function (_3_dt__update_hphase_h0) {
+            return Model.State.create_State((_1_dt__update__tmp_h0).dtor_content, (_1_dt__update__tmp_h0).dtor_status, (_1_dt__update__tmp_h0).dtor_hash, (_1_dt__update__tmp_h0).dtor_examined, (_1_dt__update__tmp_h0).dtor_running, _3_dt__update_hphase_h0, _2_dt__update_hentry_h0);
+          }(_pat_let17_0);
+        }(PhaseGates.__default.PhaseName(((_pat_let_tv0).dtor_value).dtor_phase));
+      }(_pat_let16_0);
+    }(_dafny.Seq.UnicodeFromString("open"));
+  }(_pat_let15_0);
+}(pre));
+      return outcome;
+      return outcome;
     }
   };
   return $module;

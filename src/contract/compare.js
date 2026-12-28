@@ -12,7 +12,10 @@
 //     lead without its guards (a guard translated too weakly), TLC's
 //     successors under other actions, copies of them with one variable changed
 //     (a lost conjunct or UNCHANGED), both to values seen elsewhere and to
-//     ones made up from the type, and unrelated reachable states.
+//     ones made up from the type, and unrelated reachable states, and
+//   - for each argument an action can be given, TLC's ENABLED has to say the
+//     same as the contract about whether it can happen: that decides when an
+//     implementation may refuse.
 //
 // Same for initial states. ASSUME has to accept the constants in model.cfg and
 // the invariants every state compared; that they reject others is not checked,
@@ -62,10 +65,12 @@ export function compareWithTlc({ translation, config, tlaDir, distinctStates, tl
     const sources = pick(reachable.states, all ? Infinity : SAMPLE_STATES);
     const steps = probe(dir, tlc, translation, config, stateDisjunction(sources), 2);
     if (steps.status) return steps;
+    const enabled = probeEnabled(dir, tlc, translation, config, stateDisjunction(sources));
+    if (enabled.status) return enabled;
     const start = probe(dir, tlc, translation, config, sourceText(dir, translation.initial), 1);
     if (start.status) return start;
 
-    context.compare = () => check({ translation, config, rt, steps, start, others: reachable.states });
+    context.compare = () => check({ translation, config, rt, steps, enabled, start, others: reachable.states });
     const deviations = vm.runInContext('compare()', context, { timeout: Math.max(1, Math.floor(timeLeft())) });
     const scope = `${steps.initial.length}${all ? '' : ` of ${distinctStates}`} states and ${steps.edges.length} steps`;
     if (deviations.length) {
@@ -168,6 +173,33 @@ function sourceText(dir, locs) {
 // Runs TLC on the original model from the given states for `depth - 1` steps
 // and returns the states and labelled steps it finds.
 function probe(dir, tlc, translation, config, init, depth) {
+  return runProbe(dir, tlc, config, `probe${depth}`, [
+    'RdFlowInit ==', init,
+    'RdFlowNext ==', sourceText(dir, [translation.next]),
+    `RdFlowDepth == TLCGet("level") <= ${depth}`,
+  ]);
+}
+
+// For each given state, the arguments with which each action can happen, as
+// TLC's own ENABLED sees it: { states: Map(id → text) } with a variable
+// RdFlowCan holding one set of argument tuples per operation.
+function probeEnabled(dir, tlc, translation, config, init) {
+  const can = translation.operations.flatMap(({ action, binds }, i) => {
+    const names = binds.flatMap((b) => b.names.map((name) => ({ name, domain: b.domain })));
+    const inner = `IF ENABLED ${sourceText(dir, [action])}\nTHEN {<<${names.map((n) => n.name).join(', ')}>>} ELSE {}`;
+    return [`RdFlowCan${i} ==`, names.reduceRight((text, n) => `UNION {${text} : ${n.name} \\in ${sourceText(dir, [n.domain])}}`, inner)];
+  });
+  return runProbe(dir, tlc, config, 'enabled', [
+    'VARIABLE RdFlowCan',
+    ...can,
+    'RdFlowStates ==', init,
+    `RdFlowInit == RdFlowStates /\\ RdFlowCan = <<${translation.operations.map((_, i) => `RdFlowCan${i}`).join(', ')}>>`,
+    "RdFlowNext == FALSE /\\ RdFlowCan' = RdFlowCan",
+    'RdFlowDepth == TRUE',
+  ]);
+}
+
+function runProbe(dir, tlc, config, name, text) {
   const assignments = constantAssignments(config.constants);
   const known = new Set([...assignments.map((a) => a.name)]);
   // Model values written only inside other values, e.g. Procs = {p1, p2}.
@@ -179,14 +211,12 @@ function probe(dir, tlc, translation, config, init, depth) {
     'EXTENDS model',
     'LOCAL INSTANCE TLC',
     ...(values.size ? [`CONSTANTS ${[...values].join(', ')}`] : []),
-    'RdFlowInit ==', init,
-    'RdFlowNext ==', sourceText(dir, [translation.next]),
-    `RdFlowDepth == TLCGet("level") <= ${depth}`,
+    ...text,
     '====', ''].join('\n'));
   fs.writeFileSync(path.join(dir, 'RdFlowProbe.cfg'), [
     'INIT RdFlowInit', 'NEXT RdFlowNext', 'CONSTRAINT RdFlowDepth', 'CHECK_DEADLOCK FALSE',
     ...(assignments.length || values.size ? ['CONSTANTS', config.constants, ...[...values].map((v) => `${v} = ${v}`)] : []), ''].join('\n'));
-  const dot = path.join(dir, `probe${depth}.dot`);
+  const dot = path.join(dir, `${name}.dot`);
   const run = tlc([...REPRODUCIBLE, '-dump', 'dot,actionlabels', dot, '-config', 'RdFlowProbe.cfg', 'RdFlowProbe.tla'], dir);
   return toolFailure('asking TLC for the next states', run) ?? parseDot(fs.readFileSync(dot, 'utf8'));
 }
@@ -212,7 +242,7 @@ export function parseDot(text) {
 
 // ---------------------------------------------------------------- comparison
 
-function check({ translation, config, rt, steps, start, others }) {
+function check({ translation, config, rt, steps, enabled, start, others }) {
   const { _dafny, Model } = rt;
   const F = Model.__default;
   const { variables } = translation;
@@ -276,16 +306,35 @@ function check({ translation, config, rt, steps, start, others }) {
     return pick([...found.Elements], MAX_TRIES).map((value) => ({ text: _dafny.toString(value), value }));
   });
 
+  // Which arguments TLC can take each action with, per state.
+  const same = (text) => { const raw = parseState(text); return JSON.stringify(variables.map((v) => raw[v.name])); };
+  const args = translation.operations.map((op) => Model[mangle(`RdFlowArgs_${op.name}`)][`create_${mangle(`RdFlowArgs_${op.name}`)}`]);
+  const possible = new Map([...enabled.states.values()].map((text) => [same(text), parseValue(parseState(text).RdFlowCan).items
+    .map((set, i) => set.items.map((tuple) => args[i](...translation.operations[i].params.map((p, j) => toDafny(tuple.items[j], p.type, translation, rt)))))]));
+  const has = (list, v) => list.some((x) => _dafny.areEqual(x, v));
+  const taken = (op, s, t) => { const set = holds(`RdFlowSteps_${op.name}`, s, t); return set ? [...set.Elements] : []; };
+  const named = (op, v) => `${op.name}${op.params.length ? `(${op.params.map((p) => _dafny.toString(v[`dtor_${mangle(p.field)}`])).join(', ')})` : ''}`;
+
   const out = new Map(steps.initial.map((id) => [id, []]));
   for (const e of steps.edges) out.get(e.from).push(e);
   for (const [id, edges] of out) {
     const s = states.get(id);
     if (!holds('Invariant', s.value)) report(`Invariant rejects the reachable state ${flat(s)}`);
     const next = [...new Set(edges.map((e) => e.to))].map((to) => ({ ...states.get(to), labels: new Set(edges.filter((e) => e.to === to).map((e) => e.label)) }));
+    const can = possible.get(same(s.text));
+    if (!can) throw new Error(`TLC did not say what can happen in ${flat(s)}`);
+    const really = translation.operations.map(() => []);
     const tries = [...next, ...unguarded(s), ...[s, ...next.slice(0, 3)].flatMap(nearMisses), s, ...pool];
     for (const t of tries) {
       const labels = t.labels ?? next.find((n) => _dafny.areEqual(n.value, t.value))?.labels ?? new Set();
-      const allowed = translation.operations.filter((op) => holds(`Step_${op.name}`, s.value, t.value));
+      const allowed = translation.operations.filter((op, i) => {
+        const found = taken(op, s.value, t.value);
+        for (const v of found) {
+          if (!has(can[i], v)) report(`${named(op, v)} from ${flat(s)} to ${flat(t)} is allowed by the contract, but TLC says it cannot happen`);
+          else if (t.labels && !has(really[i], v)) really[i].push(v);
+        }
+        return found.length > 0;
+      });
       for (const label of labels) {
         if (!allowed.some((op) => op.labels.includes(label))) report(`${label} from ${flat(s)} to ${flat(t)} is a step in TLC but not in the contract`);
       }
@@ -293,6 +342,8 @@ function check({ translation, config, rt, steps, start, others }) {
         if (!op.labels.some((l) => labels.has(l))) report(`${op.name} from ${flat(s)} to ${flat(t)} is allowed by the contract but not a step in TLC`);
       }
     }
+    translation.operations.forEach((op, i) => can[i].filter((v) => !has(really[i], v))
+      .forEach((v) => report(`${named(op, v)} can happen in ${flat(s)} according to TLC, but the contract lets it be refused`)));
   }
 
   const starts = start.initial.map((id) => state(start.states.get(id)));

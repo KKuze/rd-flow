@@ -191,3 +191,14 @@ test('a comparison that takes too long is a timeout', () => inTemp((dir) => {
   write(dir, { 'model.tla': deep, 'model.cfg': 'SPECIFICATION Spec\n' });
   assert.equal(comparing(dir, (run) => run, 1502, { timeLeft: () => 5 }).status, 'timeout');
 }));
+
+// Every argument leads to the same state, so only asking about each one shows it.
+test('the comparison notices with which arguments an action can happen', () => inTemp((dir) => {
+  write(dir, { 'model.tla': model("Init == x = 2\nTake(n) == n <= x /\\ x' = 0", '\\E n \\in 1..3 : Take(n)'), 'model.cfg': 'SPECIFICATION Spec\n' });
+  assert.equal(comparing(dir, (run) => run, 2).status, 'verified');
+  for (const [to, message] of [['(n <= pre.x + 1)', /Take\(3\) from x = 2 to .* TLC says it cannot happen/], ['(n < pre.x)', /Take\(2\) can happen in x = 2 according to TLC/]]) {
+    const r = comparing(dir, (run) => { assert.ok(run.includes('(n <= pre.x)')); return run.replace('(n <= pre.x)', to); }, 2);
+    assert.equal(r.status, 'failed');
+    assert.match(r.summary, message);
+  }
+}));

@@ -32,6 +32,11 @@ same by *fresh*, *gate open* and *a finished check moves the phase on*.
 | `Enter(p)`  | `Enter(s, p, force)`; the model's step is the one with `--force` |
 | `Validate`  | `ValidateSpec`; gate part only, artefact and mapping checks are file-system work and not modelled |
 
+Each operation also refuses exactly where the model has no step: a check that
+is already running, a verdict the check cannot give, `validate` as a target of
+`Enter`, a closed gate or a failed build for `Validate` (decided by
+`ValidateSpec`).
+
 Not in the contract, because the model leaves verdicts free: `InterpretTlc`,
 `InterpretDafnyVerify`, `InterpretDafnyBuild`, which compute them. They have
 their own lemmas. A `dafny verify` verdict also needs a fresh TLA+ check,
@@ -56,7 +61,7 @@ clean sources and a contract that agrees with TLC; that is tested
 These lemmas are about `gates.dfy` on its own. That the invariants hold in the
 model is checked by TLC, for the constants in `model.cfg`.
 
-`dafny verify`: 87 verified, 0 errors.
+`dafny verify`: 109 verified, 0 errors.
 
 ## Findings made during refinement
 

@@ -22,68 +22,62 @@ module RdFlowContract {
   }
 
   // Edit(f, v)
-  method Edit(consts: Model.Constants, pre: Model.State, f: string, v: TLA.ModelValue) returns (post: Model.State)
+  method Edit(consts: Model.Constants, pre: Model.State, f: string, v: TLA.ModelValue) returns (outcome: TLA.Outcome<Model.State>)
     requires Model.Assumptions(consts)
     requires Model.Invariant(consts, pre)
-    requires (f in Model.Files(consts))
-    requires (v in consts.Contents)
-    requires exists next: Model.State :: Model.Edit(consts, pre, next, f, v)
-    ensures Model.Edit(consts, pre, post, f, v)
+    ensures outcome.Done? ==> (f in Model.Files(consts)) && (v in consts.Contents) && Model.Edit(consts, pre, outcome.state, f, v)
+    ensures outcome.Refused? ==> !((f in Model.Files(consts)) && (v in consts.Contents) && exists next: Model.State :: Model.Edit(consts, pre, next, f, v))
   {
-    post := PhaseGates.Edit(consts, pre, f, v);
+    outcome := PhaseGates.Edit(consts, pre, f, v);
   }
 
   // StartCheck(c)
-  method StartCheck(consts: Model.Constants, pre: Model.State, c: string) returns (post: Model.State)
+  method StartCheck(consts: Model.Constants, pre: Model.State, c: string) returns (outcome: TLA.Outcome<Model.State>)
     requires Model.Assumptions(consts)
     requires Model.Invariant(consts, pre)
-    requires (c in {"tla", "dafny"})
-    requires exists next: Model.State :: Model.StartCheck(consts, pre, next, c)
-    ensures Model.StartCheck(consts, pre, post, c)
+    ensures outcome.Done? ==> (c in {"tla", "dafny"}) && Model.StartCheck(consts, pre, outcome.state, c)
+    ensures outcome.Refused? ==> !((c in {"tla", "dafny"}) && exists next: Model.State :: Model.StartCheck(consts, pre, next, c))
   {
-    post := PhaseGates.StartCheck(consts, pre, c);
+    outcome := PhaseGates.StartCheck(consts, pre, c);
   }
 
   // StartBuild
-  method StartBuild(consts: Model.Constants, pre: Model.State) returns (post: Model.State)
+  method StartBuild(consts: Model.Constants, pre: Model.State) returns (outcome: TLA.Outcome<Model.State>)
     requires Model.Assumptions(consts)
     requires Model.Invariant(consts, pre)
-    requires exists next: Model.State :: Model.StartBuild(consts, pre, next)
-    ensures Model.StartBuild(consts, pre, post)
+    ensures outcome.Done? ==> Model.StartBuild(consts, pre, outcome.state)
+    ensures outcome.Refused? ==> !(exists next: Model.State :: Model.StartBuild(consts, pre, next))
   {
-    post := PhaseGates.StartBuild(consts, pre);
+    outcome := PhaseGates.StartBuild(consts, pre);
   }
 
   // FinishCheck(c, v)
-  method FinishCheck(consts: Model.Constants, pre: Model.State, c: string, v: string) returns (post: Model.State)
+  method FinishCheck(consts: Model.Constants, pre: Model.State, c: string, v: string) returns (outcome: TLA.Outcome<Model.State>)
     requires Model.Assumptions(consts)
     requires Model.Invariant(consts, pre)
-    requires (c in Model.Checks(consts))
-    requires (v in Model.Verdicts(consts, c))
-    requires exists next: Model.State :: Model.FinishCheck(consts, pre, next, c, v)
-    ensures Model.FinishCheck(consts, pre, post, c, v)
+    ensures outcome.Done? ==> (c in Model.Checks(consts)) && (v in Model.Verdicts(consts, c)) && Model.FinishCheck(consts, pre, outcome.state, c, v)
+    ensures outcome.Refused? ==> !((c in Model.Checks(consts)) && (v in Model.Verdicts(consts, c)) && exists next: Model.State :: Model.FinishCheck(consts, pre, next, c, v))
   {
-    post := PhaseGates.FinishCheck(consts, pre, c, v);
+    outcome := PhaseGates.FinishCheck(consts, pre, c, v);
   }
 
   // Enter(p)
-  method Enter(consts: Model.Constants, pre: Model.State, p: string) returns (post: Model.State)
+  method Enter(consts: Model.Constants, pre: Model.State, p: string) returns (outcome: TLA.Outcome<Model.State>)
     requires Model.Assumptions(consts)
     requires Model.Invariant(consts, pre)
-    requires (p in Model.Enterable(consts))
-    requires exists next: Model.State :: Model.Enter(consts, pre, next, p)
-    ensures Model.Enter(consts, pre, post, p)
+    ensures outcome.Done? ==> (p in Model.Enterable(consts)) && Model.Enter(consts, pre, outcome.state, p)
+    ensures outcome.Refused? ==> !((p in Model.Enterable(consts)) && exists next: Model.State :: Model.Enter(consts, pre, next, p))
   {
-    post := PhaseGates.Enter(consts, pre, p);
+    outcome := PhaseGates.Enter(consts, pre, p);
   }
 
   // Validate
-  method Validate(consts: Model.Constants, pre: Model.State) returns (post: Model.State)
+  method Validate(consts: Model.Constants, pre: Model.State) returns (outcome: TLA.Outcome<Model.State>)
     requires Model.Assumptions(consts)
     requires Model.Invariant(consts, pre)
-    requires exists next: Model.State :: Model.Validate(consts, pre, next)
-    ensures Model.Validate(consts, pre, post)
+    ensures outcome.Done? ==> Model.Validate(consts, pre, outcome.state)
+    ensures outcome.Refused? ==> !(exists next: Model.State :: Model.Validate(consts, pre, next))
   {
-    post := PhaseGates.Validate(consts, pre);
+    outcome := PhaseGates.Validate(consts, pre);
   }
 }
