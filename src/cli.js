@@ -37,6 +37,7 @@ Usage:
                           (downloads are SHA-256 verified; --sha256 needs --tool tla|dafny)
   rd-flow tools uninstall [--tool tla|dafny|all]
   rd-flow tools status
+  rd-flow mcp [--project <dir>]      (MCP server on stdio, for agents)
   rd-flow help
 
 Phases: discovery | requirements | tla-model | tla-check |
@@ -213,6 +214,14 @@ export async function run(argv) {
       const r = workflow.gate(cwd, name, phase && !phase.startsWith('--') ? phase : undefined);
       process.stdout.write(JSON.stringify(r, null, 2) + '\n');
       if (!r.ok) process.exitCode = 1;
+      return;
+    }
+    case 'mcp': {
+      const opts = parseFlags(argv.slice(1));
+      if (opts.project === true) throw new Error('mcp: --project needs a directory');
+      // Loaded on demand so other commands don't pay for the MCP SDK.
+      const { serve } = await import('./mcp/server.js');
+      serve({ project: opts.project });
       return;
     }
     default:
