@@ -8,7 +8,7 @@
   },
   "main": "src/cli.js",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "files": [
     "bin",
@@ -27,7 +27,8 @@
     "smoke:validate": "node scripts/smoke-validate.js",
     "smoke:all": "npm run smoke && npm run smoke:tools && npm run smoke:build && npm run smoke:validate",
     "test:conformance": "node --test test/conformance/*.test.js",
-    "test:all": "npm test && npm run test:conformance && npm run smoke:all"
+    "test:all": "npm test && npm run test:conformance && npm run smoke:all",
+    "verify:formal": "node scripts/verify-formal.js"
   },
   "license": "MIT",
   "dependencies": {
