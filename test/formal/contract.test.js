@@ -51,24 +51,29 @@ test('the untouched skeleton does not pass', () => {
 test('an implementation that does what the model says passes; edits to the generated files are undone', () => {
   fs.writeFileSync(p.dafny.spec, GOOD);
   const contract = fs.readFileSync(p.dafny.contract, 'utf8');
-  edit(p.dafny.contract, 'ensures Model.Step(consts, pre, post, c)', 'ensures true');
+  edit(p.dafny.contract, 'Model.Step(consts, pre, outcome.state, c)', 'true');
   const r = dafny.runVerify(root, SPEC);
   assert.equal(r.status, 'verified', r.summary);
   assert.match(r.summary, /contract agrees with TLC on 6 states and 14 steps/);
   assert.equal(fs.readFileSync(p.dafny.contract, 'utf8'), contract);
 });
 
-const step = (body, clauses = '') => [/ {2}method Step[\s\S]*?\n {2}\}\n/, `  method Step(consts: Constants, pre: State, c: TLA.ModelValue) returns (post: State)\n${clauses}  {\n${body}\n  }\n`];
+const step = (body, clauses = '') => [/ {2}method Step[\s\S]*?\n {2}\}\n/, `  method Step(consts: Constants, pre: State, c: TLA.ModelValue) returns (outcome: TLA.Outcome<State>)\n${clauses}  {\n${body}\n  }\n`];
 for (const [what, [from, to], status] of [
   ['a wrong body with an honest contract', ['State(pre.n + 1, c)', 'State(pre.n, c)'], 'failed'],
-  ['a wrong body behind a weakened contract', step('    post := pre;'), 'failed'],
-  ['a contract that contradicts the model', step('    post := State(pre.n + 2, c);', '    ensures post.n == pre.n + 2\n'), 'failed'],
-  ['a precondition the model does not have', ['requires pre.n < consts.Max', 'requires pre.n < 1'], 'failed'],
+  ['a wrong body behind a weakened contract', step('    outcome := TLA.Done(pre);'), 'failed'],
+  ['a contract that contradicts the model', step('    outcome := TLA.Done(State(pre.n + 2, c));', '    ensures outcome.Done? && outcome.state.n == pre.n + 2\n'), 'failed'],
+  ['a precondition the model does not have', step('    outcome := if c in consts.Callers && pre.n < consts.Max then TLA.Done(State(pre.n + 1, c)) else TLA.Refused;', '    requires pre.n < 1\n'), 'failed'],
+  ['a precondition that leaves the guard to the caller', step('    outcome := TLA.Done(State(pre.n + 1, c));', '    requires c in consts.Callers && pre.n < consts.Max\n'), 'failed'],
+  ['refusing what the model allows', ['pre.n >= consts.Max', 'pre.n + 1 >= consts.Max'], 'failed'],
+  ['refusing everything', step('    outcome := TLA.Refused;'), 'failed'],
+  ['doing what the model does not allow', ['c !in consts.Callers || pre.n >= consts.Max', 'c !in consts.Callers'], 'failed'],
+  ['accepting an argument the model does not have', ['c !in consts.Callers || pre.n >= consts.Max', 'pre.n >= consts.Max'], 'failed'],
   ['a missing operation', step('').toSpliced(1, 1, ''), 'error'],
   ['a redefined predicate', [/$/, '\nmodule Model { }\n'], 'error'],
-  ['assume', ['post := State(pre.n + 1, c);', 'assume {:axiom} false;\n    post := pre;'], 'failed'],
-  ['an axiom', ['post := State(pre.n + 1, c);', 'Trust(); post := pre;\n  }\n  lemma {:axiom} Trust() ensures false\n  method Unused() {'], 'failed'],
-  ['a lemma without a proof', ['post := State(pre.n + 1, c);', 'Trust(); post := pre;\n  }\n  lemma Trust() ensures false\n  method Unused() {'], 'error'],
+  ['assume', ['return TLA.Done(State(pre.n + 1, c));', 'assume {:axiom} false;\n    return TLA.Done(pre);'], 'failed'],
+  ['an axiom', ['return TLA.Done(State(pre.n + 1, c));', 'Trust(); return TLA.Done(pre);\n  }\n  lemma {:axiom} Trust() ensures false\n  method Unused() {'], 'failed'],
+  ['a lemma without a proof', ['return TLA.Done(State(pre.n + 1, c));', 'Trust(); return TLA.Done(pre);\n  }\n  lemma Trust() ensures false\n  method Unused() {'], 'error'],
 ]) {
   test(`${what} does not pass`, () => {
     fs.writeFileSync(p.dafny.spec, GOOD.replace(from, () => to));

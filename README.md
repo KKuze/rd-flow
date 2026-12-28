@@ -163,21 +163,32 @@ This translates the model and creates `.formal/specs/account/dafny/spec.dfy`
 with one empty method per operation. Replace the three `// TODO` lines, in this
 order:
 
-| Method | Body |
-| ------ | ---- |
-| `Start` | `post := State(0);` |
-| `Deposit` | `post := State(pre.balance + amount);` |
-| `Withdraw` | `post := State(pre.balance - amount);` |
+```dafny
+// Start
+post := State(0);
+
+// Deposit
+if amount < 1 || pre.balance + amount > consts.Limit { return TLA.Refused; }
+return TLA.Done(State(pre.balance + amount));
+
+// Withdraw
+if amount < 1 || amount > pre.balance { return TLA.Refused; }
+return TLA.Done(State(pre.balance - amount));
+```
+
+Each operation either returns the new state (`Done`) or says that it cannot
+happen (`Refused`).
 
 ```console
 $ rd-flow dafny verify account
-[rd-flow] Dafny verify status: verified — 17 verified, 0 errors; contract agrees with TLC on 6 states and 30 steps
+[rd-flow] Dafny verify status: verified — 21 verified, 0 errors; contract agrees with TLC on 6 states and 30 steps
 [rd-flow] report: .formal/specs/account/dafny/proof-report.md
 ```
 
-Try a mistake, such as `pre.balance - amount - 1`: the status becomes `failed`
-and the report points at the method. Put it back and verify again before you go
-on.
+Try a mistake: drop `amount > pre.balance`, so that too much can be withdrawn, or
+write `amount >= pre.balance`, so that the last withdrawal is refused. Either way
+the status becomes `failed` and the report points at the method. Put it back and
+verify again before you go on.
 
 ### 3. Write the code and connect it
 
@@ -187,12 +198,12 @@ Write the feature in your own language, here as `src/account.js`:
 export const openAccount = () => 0;
 
 export function deposit(balance, amount, limit) {
-  if (balance + amount > limit) throw new Error('over the limit');
+  if (amount < 1 || balance + amount > limit) throw new Error('not possible');
   return balance + amount;
 }
 
 export function withdraw(balance, amount) {
-  if (amount > balance) throw new Error('insufficient balance');
+  if (amount < 1 || amount > balance) throw new Error('not possible');
   return balance - amount;
 }
 ```
@@ -230,7 +241,7 @@ $ rd-flow validate account
 | Checked | How far |
 | ------- | ------- |
 | The balance stays between 0 and `Limit` | By TLA+, in every state the model can reach with `Limit = 5`. Not proved for other limits. |
-| Each Dafny method does what the model says | Proved for every `Limit`, and every balance and amount for which the model allows the operation. |
+| Each Dafny method does what the model says | Proved for every `Limit`, every amount and every balance between 0 and `Limit`: it does the operation when the model allows it, and refuses only when it does not. |
 | The mapping is complete and nothing changed since | Every operation has a row pointing at an existing file, and the files are the ones you confirmed. |
 
 Not checked:
@@ -238,9 +249,6 @@ Not checked:
 - **That `src/account.js` is correct.** You wrote it by hand; rd-flow only
   records that you matched it to the specification. Test it as usual, or
   generate code from the proved methods with `rd-flow dafny build`.
-- **That an operation is refused when it should be.** The proof covers what a
-  withdrawal does when it is allowed. The check for "insufficient balance" in
-  the code above is yours to test.
 - **That the model says what you meant.** A rule you did not write down is not
   checked.
 - **The translation from TLA+ to Dafny itself.** It is compared with TLA+'s own
@@ -299,10 +307,11 @@ rd-flow tools install --tool tla --force
 `.claude/skills/`. If you edited them, commit first so that you can bring your
 changes back. Your specifications are not touched.
 
-**If a specification has a hand-written Dafny contract** (there is no
-`dafny/contract.dfy` in its folder), its earlier proof no longer counts, because
-the contract now comes from the TLA+ model. Set the old file aside and move its
-bodies into a new one:
+**If a specification has a `dafny/spec.dfy` without `TLA.Done` and
+`TLA.Refused`**, its earlier proof no longer counts: the contract now comes from
+the TLA+ model, and each operation also decides whether it can happen. Set the
+old file aside, move its bodies into a new one, and turn what an operation
+`requires` into a check that returns `TLA.Refused`:
 
 ```bash
 rd-flow tla check <name>

@@ -17,9 +17,13 @@ Rules:
 3. A bound variable around an action in `Next` is a parameter that callers
    choose; one inside the action is the implementation's choice. If the
    outcome of something is not up to the implementation, bind it outside.
-4. If the scaffold stops because something is outside the supported subset,
+4. Every operation decides for itself whether it can happen. Return
+   `TLA.Done(state)` for a step the model allows, and `TLA.Refused` only when
+   it allows none with these arguments. Do not move that check to the caller
+   with a `requires`: `contract.dfy` calls without one.
+5. If the scaffold stops because something is outside the supported subset,
    rewrite that part of the model with the listed constructs. Do not drop it.
-5. Concrete data types of your own are welcome. Relate them to `Model.State`
+6. Concrete data types of your own are welcome. Relate them to `Model.State`
    with a function, and record why in `refinement.md`.
 
 Exit condition: every operation in `spec.dfy` has a body, and `refinement.md`

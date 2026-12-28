@@ -1,0 +1,13 @@
+strict digraph DiskGraph {
+nodesep=0.35;
+subgraph cluster_graph {
+color="white";
+-1965755285486655156 [label="/\\ last = a\n/\\ n = 0\n/\\ RdFlowCan = <<{<<a>>, <<b>>}, {}>>",style = filled]
+6001032993261803749 [label="/\\ last = b\n/\\ n = 0\n/\\ RdFlowCan = <<{<<a>>, <<b>>}, {}>>",style = filled]
+-5923665236149554993 [label="/\\ last = a\n/\\ n = 1\n/\\ RdFlowCan = <<{<<a>>, <<b>>}, {<<>>}>>",style = filled]
+-5850056608652962960 [label="/\\ last = b\n/\\ n = 1\n/\\ RdFlowCan = <<{<<a>>, <<b>>}, {<<>>}>>",style = filled]
+4167363464363964351 [label="/\\ last = a\n/\\ n = 2\n/\\ RdFlowCan = <<{}, {<<>>}>>",style = filled]
+-8790203179468884086 [label="/\\ last = b\n/\\ n = 2\n/\\ RdFlowCan = <<{}, {<<>>}>>",style = filled]
+{rank = same; 6001032993261803749;-8790203179468884086;-5850056608652962960;-5923665236149554993;-1965755285486655156;4167363464363964351;}
+}
+}

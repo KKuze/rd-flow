@@ -143,19 +143,28 @@ rd-flow dafny scaffold account
 
 モデルが変換され、操作ごとに空のメソッドが入った`.formal/specs/account/dafny/spec.dfy`ができます。3か所の`// TODO`を、上から順に置き換えます。
 
-| メソッド | 中身 |
-| -------- | ---- |
-| `Start` | `post := State(0);` |
-| `Deposit` | `post := State(pre.balance + amount);` |
-| `Withdraw` | `post := State(pre.balance - amount);` |
+```dafny
+// Start
+post := State(0);
+
+// Deposit
+if amount < 1 || pre.balance + amount > consts.Limit { return TLA.Refused; }
+return TLA.Done(State(pre.balance + amount));
+
+// Withdraw
+if amount < 1 || amount > pre.balance { return TLA.Refused; }
+return TLA.Done(State(pre.balance - amount));
+```
+
+各操作は、新しい状態(`Done`)か、「今はできない」(`Refused`)のどちらかを返します。
 
 ```console
 $ rd-flow dafny verify account
-[rd-flow] Dafny verify status: verified — 17 verified, 0 errors; contract agrees with TLC on 6 states and 30 steps
+[rd-flow] Dafny verify status: verified — 21 verified, 0 errors; contract agrees with TLC on 6 states and 30 steps
 [rd-flow] report: .formal/specs/account/dafny/proof-report.md
 ```
 
-試しに`pre.balance - amount - 1`のように間違えると、`failed`になり、レポートが該当のメソッドを示します。元に戻し、もう一度検証してから次へ進んでください。
+試しに間違えてみてください。`amount > pre.balance`を消すと残高を超えて出金でき、`amount >= pre.balance`にすると全額の出金を断ります。どちらも`failed`になり、レポートが該当のメソッドを示します。元に戻し、もう一度検証してから次へ進んでください。
 
 ### 3. コードを書き、仕様と結び付ける
 
@@ -165,12 +174,12 @@ $ rd-flow dafny verify account
 export const openAccount = () => 0;
 
 export function deposit(balance, amount, limit) {
-  if (balance + amount > limit) throw new Error('over the limit');
+  if (amount < 1 || balance + amount > limit) throw new Error('not possible');
   return balance + amount;
 }
 
 export function withdraw(balance, amount) {
-  if (amount > balance) throw new Error('insufficient balance');
+  if (amount < 1 || amount > balance) throw new Error('not possible');
   return balance - amount;
 }
 ```
@@ -206,13 +215,12 @@ $ rd-flow validate account
 | 確かめたこと | 範囲 |
 | ------------ | ---- |
 | 残高が0から`Limit`に収まる | `Limit = 5`でモデルが取りうる全状態を、TLA+で確認。ほかの上限については証明していません。 |
-| Dafnyの各メソッドがモデルどおりに動く | すべての`Limit`と、モデルがその操作を許すすべての残高・金額について証明。 |
+| Dafnyの各メソッドがモデルどおりに動く | すべての`Limit`と金額、0から`Limit`までのすべての残高について証明。モデルが許すときは実行し、許さないときだけ断ります。 |
 | 対応表に漏れがなく、その後の変更もない | すべての操作に、実在するファイルを指す行があり、ファイルは確認したときのまま。 |
 
 確かめていないこと:
 
 - **`src/account.js`の正しさ。** 手で書いたコードなので、rd-flowは「仕様と突き合わせて確認した」ことを記録するだけです。いつもどおりテストするか、`rd-flow dafny build`で証明済みのメソッドからコードを生成してください。
-- **断るべき操作を断ること。** 証明の対象は、出金が許されるときの動きです。上のコードの「残高不足」の判定は、自分でテストする必要があります。
 - **モデルが意図どおりであること。** 書かなかったルールは検査されません。
 - **TLA+からDafnyへの変換そのもの。** `dafny verify`のたびにTLA+の実行結果と突き合わせますが、これはテストであり、証明ではありません。
 
@@ -262,7 +270,7 @@ rd-flow tools install --tool tla --force
 
 `init --force`は、`.formal/settings/`と`.claude/skills/`にコピーされたファイルを置き換えます。編集している場合は、後で変更を戻せるように、先にコミットしてください。作成した仕様には影響しません。
 
-**Dafnyの契約を手で書いた仕様がある場合**(仕様のフォルダに`dafny/contract.dfy`がない場合)、以前の証明は無効になります。契約をTLA+のモデルから作るようになったためです。古いファイルを別名で残し、中身を新しいファイルに移してください。
+**`dafny/spec.dfy`に`TLA.Done`と`TLA.Refused`がない仕様がある場合**、以前の証明は無効になります。契約をTLA+のモデルから作り、操作できるかどうかも各操作が判定するようになったためです。古いファイルを別名で残し、中身を新しいファイルに移してください。操作の`requires`に書いていた条件は、`TLA.Refused`を返す判定に書き換えます。
 
 ```bash
 rd-flow tla check <name>

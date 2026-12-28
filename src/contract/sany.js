@@ -49,7 +49,7 @@ export function parseXml(text) {
 const child = (el, tag) => el?.children.find((c) => c.tag === tag);
 const textOf = (el, tag) => child(el, tag)?.text.trim();
 
-// XMLExporter output → { module, variables, constants, defs, assumes }
+// XMLExporter output → { module, variables, constants, defs, assumes, files }
 //   as the root module sees them, with what it EXTENDS.
 //   defs: Map(name → { name, params, body, loc }), without the standard modules'
 //   own definitions, which stay by-name builtins ({ standard: 'Naturals' }).
@@ -131,7 +131,11 @@ export function loadModule(xml) {
     return { names, tuple: !!child(el, 'tuple'), domain: domain ? node(domain) : null };
   }
 
-  const out = { module: rootName, variables: [], constants: [], defs: new Map(), assumes: [] };
+  const out = { module: rootName, variables: [], constants: [], defs: new Map(), assumes: [], files: new Map() };
+  // Where each of the model's own files ends, by module name.
+  for (const el of byUid.values()) {
+    if (el?.tag === 'ModuleNode' && !STANDARD.has(textOf(el, 'uniquename')) && locOf(el)?.file === textOf(el, 'uniquename')) out.files.set(textOf(el, 'uniquename'), locOf(el));
+  }
   // What the root module can name is what SANY lists for it. The rest of the
   // table has more: LOCAL definitions of other modules, LET definitions, and
   // whatever an instantiated module declares.
