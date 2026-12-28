@@ -81,7 +81,7 @@ npm run smoke:validate
 | --- | -------------- |
 | `test` (Linux node 20/22, macOS node 22) | `npm test` + all smoke tests |
 | `conformance` | the verified Dafny spec, compiled to JS, computes the same answers as the real code |
-| `formal` | re-runs TLC and Dafny on every committed spec with the pinned toolchain, rebuilds the compiled spec and checks it is byte-identical to the commit, and re-validates closed specs |
+| `formal` | re-runs TLC and Dafny on every committed spec with the pinned toolchain, rebuilds the compiled spec and checks it is byte-identical to the commit, re-validates closed specs, and fails if a spec was edited after its last recorded check |
 
 `npm run verify:formal` runs the `formal` job locally (on a temp copy; the
 working tree is not touched).
