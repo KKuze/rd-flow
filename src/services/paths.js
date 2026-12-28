@@ -49,6 +49,9 @@ export function specPaths(projectRoot, name) {
     dafny: {
       dir: path.join(root, 'dafny'),
       spec: path.join(root, 'dafny', 'spec.dfy'),
+      // Generated from tla/, never edited (services/contract.js).
+      model: path.join(root, 'dafny', 'model.dfy'),
+      contract: path.join(root, 'dafny', 'contract.dfy'),
       refinement: path.join(root, 'dafny', 'refinement.md'),
       report: path.join(root, 'dafny', 'proof-report.md'),
       buildReport: path.join(root, 'dafny', 'build-report.md'),

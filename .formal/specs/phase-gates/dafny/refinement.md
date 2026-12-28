@@ -1,27 +1,42 @@
 # Refinement notes — phase-gates
 
-A prose companion to `spec.dfy`. The Dafny file refines `tla/model.tla`
-into the *pure decision logic* rd-flow runs; it is compiled to JS and
-checked against the hand-written code by `test/conformance/phase-gates.test.js`.
+A prose companion to the Dafny files:
 
-## Abstract → concrete mapping
+- `model.dfy`, `contract.dfy` — derived from `tla/model.tla`; not edited.
+- `gates.dfy` — the *pure decision logic* rd-flow runs, with its own types and
+  lemmas. It is compiled to JS and compared with the hand-written code by
+  `test/conformance/phase-gates.test.js`.
+- `spec.dfy` — implements the contract by calling `gates.dfy`. This is what
+  ties the functions the JavaScript is compared with to the TLA+ model.
 
-| TLA+ variable / action   | Dafny construct                               | Notes |
+## Representation
+
+| TLA+ variable / action   | `gates.dfy`                                   | Notes |
 | ------------------------ | --------------------------------------------- | ----- |
-| `content[f]`             | `State.tlaInput`, `State.dfyInput` (`Hash`)   | Content-addressed: `Hash` = content identity, as in the model. |
+| `content[f]`             | `State.tlaInput`, `State.dfyInput`            | |
+| `Snapshot(content, c)`   | `CurrentInput` (`Hash`)                       | Content-addressed: equal iff the files `c` reads are equal. |
 | `status[c]`, `hash[c]`   | `CheckRecord(status, inputsHash)`             | All 8 statuses; the model's `failed` class is split into `Failed / Error / Timeout`. |
-| `examined[c]` (ghost)    | `Finish(..., snapshot)` + lemma `FinishCreditsOnlyExaminedContent` | The ghost is replaced by a two-state lemma. |
-| `running[c]`             | `snapshot` parameter of `Finish`              | Any snapshot value is allowed, so interleaved edits are covered without modelling the in-flight run. |
-| `phase`                  | `State.phase` (all 9 phases)                  | The model's `tla-model` stood for every ungated phase. |
-| `entry` (ghost)          | lemmas `EnterSound`, `StartBuildSound`, `FinishSound`, `ValidateSound` | INV3 becomes properties of each phase-setting transition. |
-| *(overrides via `entry = "forced"`)* | `State.overrides: seq<Phase>`     | Matches `manifest.overrides`. |
-| `Edit(f)`                | `Edit`                                        | |
-| `StartCheck(c)`          | — (no manifest change; the snapshot is taken) | |
-| `StartBuild`             | `StartBuild(s, force)`                        | |
-| `FinishCheck(c)`         | `Finish` → `AutoAdvance`                      | |
-| `Enter(p)`               | `Enter(s, p, force)`                          | |
-| `Validate`               | `ValidateSpec`                                | Gate part only; artefact and mapping checks are file-system work, not modelled. |
-| verdicts (nondeterministic) | `InterpretTlc`, `InterpretDafnyVerify`, `InterpretDafnyBuild` | Refine the model's free choice of verdict into the functions that compute it. |
+| `examined[c]` (ghost)    | `Finish(..., snapshot)` + lemma `FinishCreditsOnlyExaminedContent` | |
+| `running[c]`             | `snapshot` parameter of `Finish`              | Any snapshot is allowed, so edits during a run are covered. |
+| `phase`                  | `State.phase` (all 9 phases)                  | The model's `tla-model` stands for every ungated phase. |
+| `entry` (ghost)          | `overrides` and the lemmas `EnterSound`, `StartBuildSound`, `FinishSound`, `ValidateSound` | |
+
+`Abs` in `spec.dfy` turns a model state into a `gates.dfy` state.
+`FreshAgrees`, `GateAgrees` and `MoveAgrees` prove that both sides mean the
+same by *fresh*, *gate open* and *a finished check moves the phase on*.
+
+| Operation | Taken by |
+| --------- | -------- |
+| `Edit`, `StartCheck`, `StartBuild` | written out: they only change a file or take a snapshot |
+| `FinishCheck(c, v)` | `Finish` → `AutoAdvance`, for every verdict `v` |
+| `Enter(p)`  | `Enter(s, p, force)`; the model's step is the one with `--force` |
+| `Validate`  | `ValidateSpec`; gate part only, artefact and mapping checks are file-system work and not modelled |
+
+Not in the contract, because the model leaves verdicts free: `InterpretTlc`,
+`InterpretDafnyVerify`, `InterpretDafnyBuild`, which compute them. They have
+their own lemmas. A `dafny verify` verdict also needs a fresh TLA+ check,
+clean sources and a contract that agrees with TLC; that is tested
+(`test/phase-gates.test.js`, `test/integrity.test.js`), not proved.
 
 ## Invariant preservation
 
@@ -30,13 +45,18 @@ checked against the hand-written code by `test/conformance/phase-gates.test.js`.
 | INV1 `NoCreditForUnseenContent` | `FinishCreditsOnlyExaminedContent`, `EditInvalidates` |
 | INV2 `NonPassingNeverOpens` | `NonPassingNeverOpens`, `CheckSatisfiedIsFresh` |
 | INV3 `EntrySound` | `EnterSound`, `StartBuildSound`, `FinishSound`, `ValidateSound`, `EditKeepsPhase` |
+| INV4 `ClosedOnlyByValidate` | `EnterSound` (`Enter(s, Validate, force).None?`) |
 | CE2 (edited mid-run) | `StaleSnapshotNeverAdvances` |
+| F1 (what a Dafny result depends on) | `DafnyDependsOnBothInputs` |
 | F3 (gate contents) | `GateRequirements`, `UngatedAlwaysOpen` |
 | D1 `AutoAdvanceOwnFresh` | `FinishSound` (`Fresh(s', c)` conjunct), `StaleSnapshotNeverAdvances` |
 | D2 `AutoAdvanceNeverRegresses` | `FinishNeverRegresses` |
 | Verdict soundness | `TlcPassedOnlyOnCompletedCheck`, `TlcViolationIsFailedNotError`, `DafnyVerifiedOnlyWithZeroErrors`, `DafnyBuiltOnlyWithOutput`, `MissingToolNeverPasses` |
 
-No `assume` and no `{:axiom}`. `dafny verify`: 24 verified, 0 errors.
+These lemmas are about `gates.dfy` on its own. That the invariants hold in the
+model is checked by TLC, for the constants in `model.cfg`.
+
+`dafny verify`: 86 verified, 0 errors.
 
 ## Findings made during refinement
 
@@ -61,7 +81,8 @@ No `assume` and no `{:axiom}`. `dafny verify`: 24 verified, 0 errors.
 
 ## Mutation check
 
-Each mutant below was applied to `spec.dfy` and `dafny verify` re-run; all
+Each mutant below was applied to what is now `gates.dfy` (before the contract
+was derived from the model) and `dafny verify` re-run; all
 are rejected (at least one proof obligation fails):
 
 | Mutant | Effect |

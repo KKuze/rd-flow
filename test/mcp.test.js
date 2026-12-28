@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { resolveProjectRoot } from '../src/mcp/server.js';
+import { specPaths } from '../src/services/paths.js';
+import { fakeDafny, fakeSany, fakeTlc, writeCounterModel } from './helpers/fake-tools.js';
 
 const BIN = fileURLToPath(new URL('../bin/rd-flow.js', import.meta.url));
 const name = 'demo';
@@ -18,14 +20,7 @@ let client;
 let transport;
 let protocolErrors;
 
-function fakeTool(tool, body) {
-  const bin = path.join(root, '.formal', 'tools', 'bin');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, tool), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
-}
-const TLC_PASS = 'echo "Model checking completed. No error has been found."';
 const TLC_VIOLATION = 'echo "Error: Invariant Inv is violated."; exit 12';
-const DAFNY_OK = 'echo "Dafny program verifier finished with 3 verified, 0 errors"';
 
 const call = (tool, args = {}, options) => client.callTool({ name: tool, arguments: args }, options);
 async function ok(tool, args) {
@@ -51,7 +46,7 @@ function alive(pid) {
 // A tlc that records its pid and hangs; `exec` so the pid is the sleeper's.
 async function startHangingCheck(options) {
   const pidFile = path.join(root, 'tlc.pid');
-  fakeTool('tlc', `echo $$ > "${pidFile}.tmp"; mv "${pidFile}.tmp" "${pidFile}"; exec sleep 60`);
+  fakeTlc(root, `echo $$ > "${pidFile}.tmp"; mv "${pidFile}.tmp" "${pidFile}"; exec sleep 60`);
   const pending = call('tla_check', { name }, options).then(() => 'resolved', () => 'rejected');
   await waitFor('tlc to start', () => fs.existsSync(pidFile));
   return { pending, pid: Number(fs.readFileSync(pidFile, 'utf8')) };
@@ -59,7 +54,7 @@ async function startHangingCheck(options) {
 
 beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-flow-mcp-'));
-  transport = new StdioClientTransport({ command: process.execPath, args: [BIN, 'mcp', '--project', root], stderr: 'ignore' });
+  transport = new StdioClientTransport({ command: process.execPath, args: [BIN, 'mcp', '--project', root], env: { ...process.env, PATH: fakeSany(root) }, stderr: 'ignore' });
   client = new Client({ name: 'test', version: '0' });
   protocolErrors = [];
   client.onerror = (e) => protocolErrors.push(e.message);
@@ -87,8 +82,9 @@ test('a spec can be driven from init to validated', async () => {
   await ok('tla_scaffold', { name });
   await refused('dafny_scaffold', { name }, /gate for 'dafny-refine' not satisfied/);
 
-  fakeTool('tlc', TLC_PASS);
-  fakeTool('dafny', DAFNY_OK);
+  fakeTlc(root);
+  fakeDafny(root);
+  writeCounterModel(specPaths(root, name));
   assert.equal((await ok('tla_check', { name })).ok, true);
   await ok('dafny_scaffold', { name });
   assert.equal((await ok('dafny_verify', { name })).status, 'verified');
@@ -101,12 +97,12 @@ test('a spec can be driven from init to validated', async () => {
 
   const mapping = path.join(root, '.formal/specs', name, 'implementation/mapping.md');
   fs.writeFileSync(path.join(root, 'impl.js'), '// code\n');
-  fs.writeFileSync(mapping, '| Spec | Code |\n| --- | --- |\n| `tla/model.tla` | `impl.js:1` |\n');
+  fs.writeFileSync(mapping, '| Spec | Code |\n| --- | --- |\n' + ['Start', 'Step', 'Reset'].map((op) => `| \`dafny/spec.dfy::${op}\` | \`impl.js:1\` |\n`).join(''));
   assert.equal((await ok('validate_run', { name })).ok, true);
   assert.equal((await ok('workflow_status', { name })).manifest.current_phase, 'validate');
 
   fs.writeFileSync(path.join(root, 'impl.js'), '// changed\n');
-  assert.deepEqual((await ok('workflow_status', { name })).checks.validation.changed_code, ['impl.js']);
+  assert.deepEqual((await ok('workflow_status', { name })).checks.validation.changed_since_closed, ['impl.js']);
   assert.equal((await ok('validate_run', { name })).ok, false);
   assert.equal((await ok('validate_run', { name, accept_code: true })).ok, true);
   // Installer/service log lines must never reach the protocol stream.
@@ -117,10 +113,10 @@ test('failed and skipped checks are ok: false and keep the gate closed', async (
   await ok('workflow_init');
   await ok('spec_create', { name });
   await ok('tla_scaffold', { name });
-  fakeTool('tlc', TLC_VIOLATION);
+  fakeTlc(root, TLC_VIOLATION);
   const failed = await ok('tla_check', { name });
   assert.deepEqual([failed.ok, failed.status], [false, 'failed']);
-  fakeTool('tlc', 'exit 127');
+  fakeTlc(root, 'exit 127');
   const skipped = await ok('tla_check', { name });
   assert.deepEqual([skipped.ok, skipped.status], [false, 'skipped']);
   assert.equal((await ok('workflow_gate', { name, phase: 'dafny-refine' })).ok, false);

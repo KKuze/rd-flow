@@ -3,8 +3,10 @@
 // Verdicts are derived from TLC's exit code *and* its output; a run only
 // counts as `passed` when TLC exits 0 and reports a completed model check.
 //
-//   passed   — "Model checking completed. No error has been found."
-//   failed   — a property was violated (TLC exit codes 10–14)
+//   passed   — "Model checking completed. No error has been found.", every
+//              reachable state explored, and there was something to check
+//   failed   — a property was violated (TLC exit codes 10–14), or the run is
+//              vacuous: no states, or no INVARIANT / PROPERTY in model.cfg
 //   error    — spec/config parse error, crash, or unexpected output
 //   timeout  — exceeded the configured timeout
 //   skipped  — tlc not installed (the phase is *incomplete*, not passed)
@@ -14,7 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { specPaths } from './paths.js';
 import { writeRendered } from './templates.js';
-import { ensureDir, exists, writeFileSafe } from '../utils/fs.js';
+import { parseConfig } from '../contract/config.js';
+import { ensureDir, exists, readFile, writeFileSafe } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
 import { resolveTool } from './tools.js';
 import { toModuleName } from '../utils/names.js';
@@ -61,7 +64,8 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
   // Hash *before* running so an edit during a long check can't be credited.
   const hash = inputsHash(projectRoot, name, 'tla');
   const run = invokeTLC(projectRoot, p, timeoutMs(projectRoot, 'tla', timeout));
-  const verdict = interpretTlc(run);
+  const { invariants, properties } = parseConfig(readFile(p.tla.cfg));
+  const verdict = interpretTlc(run, invariants.length + properties.length);
   const stamp = new Date().toISOString();
 
   writeFileSafe(
@@ -79,6 +83,7 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
       exit_code: run.exitCode,
       duration_ms: run.durationMs,
       inputs_hash: hash,
+      ...(verdict.stats && { distinct_states: verdict.stats.distinct }),
     };
     if (verdict.status === 'passed') {
       // Gate re-evaluated against the files *now*: if the model was edited
@@ -118,7 +123,8 @@ function invokeTLC(projectRoot, p, timeout) {
 }
 
 // Pure: map a runProcess result to { status, summary, stats }.
-export function interpretTlc(run) {
+// `properties` is how many invariants and properties model.cfg names.
+export function interpretTlc(run, properties) {
   if (run.kind === 'missing') {
     return { status: 'skipped', summary: 'tlc not found — run `rd-flow tools install --tool tla`', stats: null };
   }
@@ -131,10 +137,19 @@ export function interpretTlc(run) {
   const firstError = (out.match(/^Error: (.+)$/m) || [])[1];
 
   if (run.exitCode === 0) {
-    if (/Model checking completed\. No error has been found\./.test(out)) {
-      return { status: 'passed', summary: `no error found${statsText}`, stats };
+    if (!/Model checking completed\. No error has been found\./.test(out) || !stats) {
+      return { status: 'error', summary: 'tlc exited 0 but did not report a completed model check', stats };
     }
-    return { status: 'error', summary: 'tlc exited 0 but did not report a completed model check', stats };
+    if (stats.queued > 0) {
+      return { status: 'error', summary: `tlc stopped early: ${stats.queued} state(s) were left unexplored${statsText}`, stats };
+    }
+    if (stats.distinct === 0) {
+      return { status: 'failed', summary: 'the model has no reachable state, so this run checked nothing', stats };
+    }
+    if (!(properties > 0)) {
+      return { status: 'failed', summary: 'model.cfg names no INVARIANT or PROPERTY, so this run checked nothing', stats };
+    }
+    return { status: 'passed', summary: `no error found${statsText}`, stats };
   }
   if (TLC_VIOLATION[run.exitCode]) {
     return {
@@ -152,13 +167,13 @@ export function interpretTlc(run) {
 
 function parseTlcStats(out) {
   // Last occurrence wins — TLC prints progress lines before the final tally.
-  const re = /([\d,]+) states generated(?: \([^)]*\))?, ([\d,]+) distinct states found/g;
+  const re = /([\d,]+) states generated(?: \([^)]*\))?, ([\d,]+) distinct states found(?: \([^)]*\))?, ([\d,]+) states left on queue/g;
   let m;
   let last = null;
   while ((m = re.exec(out))) last = m;
   if (!last) return null;
   const n = (s) => Number(s.replace(/,/g, ''));
-  return { generated: n(last[1]), distinct: n(last[2]) };
+  return { generated: n(last[1]), distinct: n(last[2]), queued: n(last[3]) };
 }
 
 function renderReport({ name, stamp, verdict, run }) {

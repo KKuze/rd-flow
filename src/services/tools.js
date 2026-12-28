@@ -89,6 +89,12 @@ export function resolveTool(projectRoot, name) {
   return fs.existsSync(local) ? local : name;
 }
 
+// tla2tools.jar of the local install; services/contract.js runs its parser.
+export function tlaJar(projectRoot) {
+  const jar = path.join(toolsDir(projectRoot), 'tla', 'tla2tools.jar');
+  return fs.existsSync(jar) ? jar : null;
+}
+
 // ------------------------------------------------------------------ log
 function readLog(projectRoot) {
   const p = logPath(projectRoot);

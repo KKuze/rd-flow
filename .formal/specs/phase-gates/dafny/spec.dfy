@@ -1,345 +1,408 @@
-// Dafny refinement for `phase-gates`.
+// Implementation of the contract in contract.dfy (derived from
+// tla/model.tla): every step is taken by the functions in gates.dfy, which
+// are the ones rd-flow's JavaScript is compared with.
 //
-// Refines tla/model.tla into the pure decision logic rd-flow actually runs:
-//   - verdict interpreters  (src/services/tla.js, src/services/dafny.js)
-//   - freshness / gates     (src/services/integrity.js)
-//   - every phase transition (tla.js, dafny.js, implementation.js,
-//                             workflow.js, validate.js)
-//
-// Functions are compiled (`dafny build --target js`) and checked against
-// the hand-written JavaScript over the full input space by
-// test/conformance/phase-gates.test.js. See refinement.md for the mapping.
+// The model names files, checks and phases with strings; gates.dfy has
+// datatypes for them. `Abs` translates a model state, and the lemmas say that
+// both sides mean the same by "fresh" and "gate open".
+
+include "model.dfy"
+include "gates.dfy"
 
 module PhaseGates {
+  import opened Model
+  import TLA
+  import G = Gates
 
-  // ------------------------------------------------------------------ types
+  // ------------------------------------------------------------------ names
 
-  datatype Option<T> = None | Some(value: T)
-
-  datatype Check  = Tla | Dafny | Build
-  datatype Status = Pending | Passed | Verified | Built | Failed | Error | Timeout | Skipped
-  datatype Phase  = Discovery | Requirements | TlaModel | TlaCheck
-                  | DafnyRefine | DafnyProve | DafnyBuild | Implement | Validate
-
-  // Content-addressed: two inputs hash equal iff their content is equal.
-  type Hash = nat
-
-  // manifest.checks.<c>: verdict + input hash recorded at run *start*.
-  datatype CheckRecord = CheckRecord(status: Status, inputsHash: Option<Hash>)
-
-  datatype State = State(
-    tlaInput: Hash,          // hash(model.tla + model.cfg) on disk now
-    dfyInput: Hash,          // hash(spec.dfy) on disk now
-    tla: CheckRecord,
-    dafny: CheckRecord,
-    build: CheckRecord,
-    phase: Phase,            // manifest.current_phase
-    overrides: seq<Phase>    // manifest.overrides (phase entered with --force)
-  )
-
-  function Passing(c: Check): Status {
-    match c
-    case Tla   => Passed
-    case Dafny => Verified
-    case Build => Built
+  function CheckOf(c: string): G.Check {
+    if c == "tla" then G.Tla else if c == "dafny" then G.Dafny else G.Build
   }
 
-  function Rec(s: State, c: Check): CheckRecord {
-    match c
-    case Tla   => s.tla
-    case Dafny => s.dafny
-    case Build => s.build
+  function StatusOf(s: string): G.Status {
+    if s == "pending" then G.Pending
+    else if s == "passed" then G.Passed
+    else if s == "verified" then G.Verified
+    else if s == "built" then G.Built
+    else if s == "skipped" then G.Skipped
+    else G.Failed
   }
 
-  function CurrentInput(s: State, c: Check): Hash {
-    if c == Tla then s.tlaInput else s.dfyInput
+  // The model has one phase for every ungated one.
+  function PhaseOf(p: string): G.Phase {
+    if p == "dafny-refine" then G.DafnyRefine
+    else if p == "dafny-prove" then G.DafnyProve
+    else if p == "dafny-build" then G.DafnyBuild
+    else if p == "implement" then G.Implement
+    else if p == "validate" then G.Validate
+    else G.TlaModel
   }
 
-  function SetRec(s: State, c: Check, r: CheckRecord): State {
-    match c
-    case Tla   => s.(tla := r)
-    case Dafny => s.(dafny := r)
-    case Build => s.(build := r)
-  }
-
-  // ------------------------------------------------------------------ verdicts
-
-  datatype RunKind = Exited | Missing | TimedOut | Errored
-
-  // runProcess() result for TLC. `completed`: output contains
-  // "Model checking completed. No error has been found."
-  datatype TlcRun = TlcRun(kind: RunKind, exitCode: int, completed: bool)
-
-  function InterpretTlc(r: TlcRun): Status {
-    match r.kind
-    case Missing  => Skipped
-    case TimedOut => Timeout
-    case Errored  => Error
-    case Exited   =>
-      if r.exitCode == 0 then (if r.completed then Passed else Error)
-      else if 10 <= r.exitCode <= 14 then Failed
-      else Error
-  }
-
-  // "Dafny program verifier finished with N verified, M errors"
-  datatype Counts = Counts(verified: nat, errors: nat)
-  datatype DafnyRun = DafnyRun(kind: RunKind, exitCode: int, counts: Option<Counts>)
-
-  function InterpretDafnyVerify(r: DafnyRun): Status {
-    match r.kind
-    case Missing  => Skipped
-    case TimedOut => Timeout
-    case Errored  => Error
-    case Exited   =>
-      if r.exitCode == 0 then
-        (if r.counts.None? then Error
-         else if r.counts.value.errors > 0 || r.counts.value.verified == 0 then Failed
-         else Verified)
-      else if r.exitCode == 4 then Failed
-      else Error
-  }
-
-  datatype BuildRun = BuildRun(kind: RunKind, exitCode: int, fileCount: nat)
-
-  function InterpretDafnyBuild(r: BuildRun): Status {
-    match r.kind
-    case Missing  => Skipped
-    case TimedOut => Timeout
-    case Errored  => Error
-    case Exited   =>
-      if r.exitCode == 0 then (if r.fileCount == 0 then Error else Built)
-      else Failed
-  }
-
-  // ------------------------------------------------------------------ freshness & gates
-
-  // F2 as stated in requirements.md.
-  predicate Fresh(s: State, c: Check) {
-    Rec(s, c).status == Passing(c) && Rec(s, c).inputsHash == Some(CurrentInput(s, c))
-  }
-
-  // integrity.freshness(): `stale = ran && recorded !== current`.
-  predicate Stale(s: State, c: Check) {
-    Rec(s, c).status != Pending && Rec(s, c).inputsHash != Some(CurrentInput(s, c))
-  }
-
-  // integrity.evaluateGate(), per required check: passing and not stale.
-  predicate CheckSatisfied(s: State, c: Check) {
-    Rec(s, c).status == Passing(c) && !Stale(s, c)
-  }
-
-  // integrity.GATES.
-  function Gate(p: Phase): set<Check> {
+  function PhaseName(p: G.Phase): string {
     match p
-    case DafnyRefine | DafnyProve            => {Tla}
-    case DafnyBuild | Implement | Validate   => {Tla, Dafny}
-    case _                                    => {}
+    case DafnyRefine => "dafny-refine"
+    case DafnyProve  => "dafny-prove"
+    case DafnyBuild  => "dafny-build"
+    case Implement   => "implement"
+    case Validate    => "validate"
+    case _           => "tla-model"
   }
 
-  predicate GateOpen(s: State, p: Phase) {
-    (Tla   in Gate(p) ==> CheckSatisfied(s, Tla)) &&
-    (Dafny in Gate(p) ==> CheckSatisfied(s, Dafny)) &&
-    (Build in Gate(p) ==> CheckSatisfied(s, Build))
+  // ------------------------------------------------------------------ states
+
+  predicate Shaped(s: State) {
+    s.content.Keys == {"tla", "dfy"} && s.status.Keys == {"tla", "dafny", "build"} &&
+    s.hash.Keys == {"tla", "dafny", "build"} && s.running.Keys == {"tla", "dafny", "build"} &&
+    s.examined.Keys == {"tla", "dafny", "build"} &&
+    s.hash["tla"].Keys == {"tla", "dfy"} && s.hash["dafny"].Keys == {"tla", "dfy"} && s.hash["build"].Keys == {"tla", "dfy"} &&
+    s.running["tla"].Keys == {"tla", "dfy"} && s.running["dafny"].Keys == {"tla", "dfy"} && s.running["build"].Keys == {"tla", "dfy"}
   }
 
-  // Workflow order (phases.js PHASE_ORDER).
-  function Rank(p: Phase): nat {
-    match p
-    case Discovery => 0   case Requirements => 1  case TlaModel => 2
-    case TlaCheck => 3    case DafnyRefine => 4   case DafnyProve => 5
-    case DafnyBuild => 6  case Implement => 7     case Validate => 8
+  function Part(consts: Constants, v: TLA.ModelValue): G.Option<G.Content> {
+    if v == consts.None then G.None else G.Some(v.name)
   }
 
-  // Phase a passing check moves to (tla.js / dafny.js).
-  function AutoTarget(c: Check): Phase {
-    match c
-    case Tla   => DafnyRefine
-    case Dafny => DafnyBuild
-    case Build => Implement
-  }
-
-  // ------------------------------------------------------------------ transitions
-
-  // User edits an input file (any time, including mid-run).
-  function Edit(s: State, tlaInput: Hash, dfyInput: Hash): State {
-    s.(tlaInput := tlaInput, dfyInput := dfyInput)
-  }
-
-  // enforceGate + set phase: `tla scaffold`, `dafny scaffold`,
-  // `impl scaffold`, `advance <p> [--force]`. None = refused.
-  function Enter(s: State, p: Phase, force: bool): Option<State> {
-    if GateOpen(s, p) then Some(s.(phase := p))
-    else if force then Some(s.(phase := p, overrides := s.overrides + [p]))
-    else None
-  }
-
-  // `dafny build [--force]` start: enforceGate("dafny-build"); phase unchanged.
-  function StartBuild(s: State, force: bool): Option<State> {
-    if GateOpen(s, DafnyBuild) then Some(s)
-    else if force then Some(s.(overrides := s.overrides + [DafnyBuild]))
-    else None
-  }
-
-  // integrity.autoAdvance: the target gate must be open *and* the check
-  // that just finished must itself be fresh. The second conjunct is implied
-  // for tla/dafny (each is in its target's gate) but not for build, whose
-  // target `implement` does not gate on the optional build — found while
-  // proving StaleSnapshotNeverAdvances (refinement.md, finding D1).
-  // Forward only: re-running an upstream check (e.g. TLC while in
-  // `implement`) must not pull the spec back (finding D2).
-  function AutoAdvance(s: State, c: Check, target: Phase): State {
-    if GateOpen(s, target) && Fresh(s, c) && Rank(target) > Rank(s.phase) then s.(phase := target) else s
-  }
-
-  // Run of check `c` finishes with `verdict`; `snapshot` is the input hash
-  // taken when it *started* (it may differ from the current input if the
-  // file was edited mid-run). The verdict is recorded, then the phase may
-  // move automatically.
-  function Finish(s: State, c: Check, verdict: Status, snapshot: Hash): State {
-    var s1 := SetRec(s, c, CheckRecord(verdict, Some(snapshot)));
-    if verdict == Passing(c) then AutoAdvance(s1, c, AutoTarget(c)) else s1
-  }
-
-  // validate.runValidate (gate part): closes the spec.
-  predicate BuildBlocksValidation(s: State) {
-    s.build.status == Failed || s.build.status == Error || s.build.status == Timeout
-  }
-
-  function ValidateSpec(s: State): Option<State> {
-    if GateOpen(s, Validate) && !BuildBlocksValidation(s) then Some(s.(phase := Validate))
-    else None
-  }
-
-  // ------------------------------------------------------------------ proofs
-
-  // evaluateGate's "passing && !stale" is exactly F2 freshness.
-  lemma CheckSatisfiedIsFresh(s: State, c: Check)
-    ensures CheckSatisfied(s, c) <==> Fresh(s, c)
-  {}
-
-  // --- verdict soundness (refines the TLA+ model's nondeterministic verdicts)
-
-  lemma TlcPassedOnlyOnCompletedCheck(r: TlcRun)
-    ensures InterpretTlc(r) == Passed <==> (r.kind == Exited && r.exitCode == 0 && r.completed)
-  {}
-
-  lemma TlcViolationIsFailedNotError(r: TlcRun)
-    requires r.kind == Exited && 10 <= r.exitCode <= 14
-    ensures InterpretTlc(r) == Failed
-  {}
-
-  // Also: a run that proved nothing is not a pass.
-  lemma DafnyVerifiedOnlyWithZeroErrors(r: DafnyRun)
-    ensures InterpretDafnyVerify(r) == Verified <==>
-      (r.kind == Exited && r.exitCode == 0 && r.counts.Some? &&
-       r.counts.value.errors == 0 && r.counts.value.verified > 0)
-  {}
-
-  lemma DafnyBuiltOnlyWithOutput(r: BuildRun)
-    ensures InterpretDafnyBuild(r) == Built <==> (r.kind == Exited && r.exitCode == 0 && r.fileCount > 0)
-  {}
-
-  // A missing tool never yields a passing verdict.
-  lemma MissingToolNeverPasses(t: TlcRun, d: DafnyRun, b: BuildRun)
-    requires t.kind == Missing && d.kind == Missing && b.kind == Missing
-    ensures InterpretTlc(t) == Skipped && InterpretDafnyVerify(d) == Skipped && InterpretDafnyBuild(b) == Skipped
-  {}
-
-  // --- F3: what each gate demands (pins down Gate(); mutation M6 —
-  // dropping Dafny from the implement gate — otherwise went unnoticed).
-  lemma GateRequirements(s: State, p: Phase)
-    requires GateOpen(s, p)
-    ensures p in {DafnyRefine, DafnyProve, DafnyBuild, Implement, Validate} ==> Fresh(s, Tla)
-    ensures p in {DafnyBuild, Implement, Validate} ==> Fresh(s, Dafny)
-  {}
-
-  // Ungated phases are always enterable (moving backwards is never blocked).
-  lemma UngatedAlwaysOpen(s: State, p: Phase)
-    requires p in {Discovery, Requirements, TlaModel, TlaCheck}
-    ensures GateOpen(s, p)
-  {}
-
-  // --- INV2 NonPassingNeverOpens
-
-  lemma NonPassingNeverOpens(s: State, p: Phase, c: Check)
-    requires GateOpen(s, p) && c in Gate(p)
-    ensures Rec(s, c).status == Passing(c)
-    ensures Rec(s, c).status !in {Pending, Failed, Error, Timeout, Skipped}
-  {}
-
-  // --- INV1 NoCreditForUnseenContent
-  // A check is fresh after a run only if the run examined the current input.
-
-  lemma FinishCreditsOnlyExaminedContent(s: State, c: Check, verdict: Status, snapshot: Hash)
-    ensures Fresh(Finish(s, c, verdict, snapshot), c) ==> snapshot == CurrentInput(s, c)
+  function HashOf(consts: Constants, h: map<string, TLA.ModelValue>): G.Hash
+    requires h.Keys == {"tla", "dfy"}
   {
-    var s1 := SetRec(s, c, CheckRecord(verdict, Some(snapshot)));
-    assert CurrentInput(s1, c) == CurrentInput(s, c);
+    G.Hash(Part(consts, h["tla"]), Part(consts, h["dfy"]))
   }
 
-  // Editing an input invalidates every check that consumed it.
-  lemma EditInvalidates(s: State, tlaInput: Hash, dfyInput: Hash, c: Check)
-    requires CurrentInput(Edit(s, tlaInput, dfyInput), c) != CurrentInput(s, c)
-    requires Fresh(s, c)
-    ensures !Fresh(Edit(s, tlaInput, dfyInput), c)
-  {}
-
-  // --- INV3 EntrySound, as a property of every transition that sets the phase.
-  // (The TLA+ ghost `entry` becomes these two-state lemmas.)
-
-  // Explicit transitions: open gate, or --force with the override recorded.
-  lemma EnterSound(s: State, p: Phase, force: bool)
-    ensures var r := Enter(s, p, force);
-      r.Some? ==>
-        (GateOpen(r.value, p) && r.value.overrides == s.overrides) ||
-        (force && r.value.overrides == s.overrides + [p])
-    ensures !force && Enter(s, p, force).Some? ==> GateOpen(s, p)
-    ensures Enter(s, p, force).Some? ==> Enter(s, p, force).value.phase == p
-  {}
-
-  lemma StartBuildSound(s: State, force: bool)
-    ensures var r := StartBuild(s, force);
-      r.Some? ==>
-        r.value.phase == s.phase &&
-        ((GateOpen(s, DafnyBuild) && r.value.overrides == s.overrides) ||
-         (force && r.value.overrides == s.overrides + [DafnyBuild]))
-  {}
-
-  // Automatic transitions: the phase moves only through a gate that is open
-  // in the *post*-state (after the verdict is recorded). This is the
-  // property the three TLC counter-examples violated.
-  lemma FinishSound(s: State, c: Check, verdict: Status, snapshot: Hash)
-    ensures var s' := Finish(s, c, verdict, snapshot);
-      s'.phase != s.phase ==> GateOpen(s', s'.phase) && s'.phase == AutoTarget(c) && Fresh(s', c)
-    ensures Finish(s, c, verdict, snapshot).overrides == s.overrides
-    ensures verdict != Passing(c) ==> Finish(s, c, verdict, snapshot).phase == s.phase
-  {}
-
-  // D2: finishing a check never moves the phase backwards.
-  lemma FinishNeverRegresses(s: State, c: Check, verdict: Status, snapshot: Hash)
-    ensures Rank(Finish(s, c, verdict, snapshot).phase) >= Rank(s.phase)
-  {}
-
-  // Counter-example 2 (edited mid-run) can no longer advance — for any
-  // check, including build (finding D1).
-  lemma StaleSnapshotNeverAdvances(s: State, c: Check, verdict: Status, snapshot: Hash)
-    requires snapshot != CurrentInput(s, c)
-    ensures Finish(s, c, verdict, snapshot).phase == s.phase
+  function Record(consts: Constants, s: State, c: string): G.CheckRecord
+    requires Shaped(s) && c in s.hash
   {
-    var s1 := SetRec(s, c, CheckRecord(verdict, Some(snapshot)));
-    assert CurrentInput(s1, c) == CurrentInput(s, c);
-    assert !Fresh(s1, c);
+    G.CheckRecord(StatusOf(s.status[c]), G.Some(HashOf(consts, s.hash[c])))
   }
 
-  lemma ValidateSound(s: State)
-    ensures ValidateSpec(s).Some? ==>
-      GateOpen(ValidateSpec(s).value, Validate) &&
-      !BuildBlocksValidation(ValidateSpec(s).value) &&
-      ValidateSpec(s).value.overrides == s.overrides
-  {}
+  function Abs(consts: Constants, s: State): G.State
+    requires Shaped(s)
+  {
+    G.State(s.content["tla"].name, s.content["dfy"].name,
+            Record(consts, s, "tla"), Record(consts, s, "dafny"), Record(consts, s, "build"),
+            PhaseOf(s.phase), [])
+  }
 
-  // Edits never move the phase.
-  lemma EditKeepsPhase(s: State, a: Hash, b: Hash)
-    ensures Edit(s, a, b).phase == s.phase && Edit(s, a, b).overrides == s.overrides
-  {}
+  function Snap(consts: Constants, s: State, c: string): map<string, TLA.ModelValue>
+    requires Shaped(s)
+  {
+    map["tla" := if c == "build" then consts.None else s.content["tla"],
+        "dfy" := if c == "tla" then consts.None else s.content["dfy"]]
+  }
+
+  // ------------------------------------------------------------------ both sides agree
+
+  // What the proofs need of the model's invariant, without its quantifiers.
+  ghost predicate Usable(consts: Constants, s: State) {
+    Shaped(s) &&
+    s.content["tla"] != consts.None && s.content["dfy"] != consts.None &&
+    s.status["tla"] in Known() && s.status["dafny"] in Known() && s.status["build"] in Known() &&
+    s.phase in Phases(consts)
+  }
+  ghost function Known(): set<string> { {"pending", "failed", "skipped", "passed", "verified", "built"} }
+
+  lemma InvariantIsUsable(consts: Constants, s: State)
+    requires Assumptions(consts) && Invariant(consts, s)
+    ensures Usable(consts, s)
+  {
+    assert TypeOK(consts, s);
+    TypedIsUsable(consts, s);
+  }
+
+  lemma TypedIsUsable(consts: Constants, s: State)
+    requires Assumptions(consts) && TypeOK(consts, s)
+    ensures Usable(consts, s)
+  {
+    assert "tla" in s.content && "dfy" in s.content;
+    assert s.content["tla"] in consts.Contents && s.content["dfy"] in consts.Contents;
+    forall c | c in {"tla", "dafny", "build"}
+      ensures c in s.status && c in s.hash && c in s.running && c in s.examined
+      ensures s.status[c] in Known()
+      ensures s.hash[c].Keys == {"tla", "dfy"} && s.running[c].Keys == {"tla", "dfy"}
+    {
+      assert c in Checks(consts);
+      assert s.status[c] in Statuses(consts);
+      StatusesAreKnown(consts, s.status[c]);
+    }
+  }
+
+  lemma StatusesAreKnown(consts: Constants, s: string)
+    requires s in Statuses(consts)
+    ensures s in Known()
+  {
+    PassingIs(consts);
+  }
+
+  // Dafny compares strings element by element; these spell out the cases.
+  lemma NamesDiffer()
+    ensures "tla" != "dfy" && "tla" != "dafny" && "tla" != "build" && "dafny" != "build"
+  {
+    assert "tla"[0] != "dfy"[0];
+    assert "dafny"[0] != "build"[0];
+  }
+
+  lemma ReadsIs(consts: Constants)
+    ensures Reads(consts).Keys == {"tla", "dafny", "build"}
+    ensures Reads(consts)["tla"] == {"tla"}
+    ensures Reads(consts)["dafny"] == {"tla", "dfy"}
+    ensures Reads(consts)["build"] == {"dfy"}
+  {
+    NamesDiffer();
+  }
+
+  lemma PassingIs(consts: Constants)
+    ensures Passing(consts).Keys == {"tla", "dafny", "build"}
+    ensures Passing(consts)["tla"] == "passed"
+    ensures Passing(consts)["dafny"] == "verified"
+    ensures Passing(consts)["build"] == "built"
+  {
+    NamesDiffer();
+  }
+
+  lemma SnapIsSnapshot(consts: Constants, s: State, c: string)
+    requires Shaped(s) && c in {"tla", "dafny", "build"}
+    ensures Snap(consts, s, c) == Snapshot(consts, s.content, c)
+  {
+    NamesDiffer();
+    ReadsIs(consts);
+  }
+
+  lemma StatusMeansPassing(s: string, c: string)
+    requires s in Known() && c in {"tla", "dafny", "build"}
+    ensures StatusOf(s) == G.Passing(CheckOf(c)) <==>
+      s == (if c == "tla" then "passed" else if c == "dafny" then "verified" else "built")
+  {
+    NamesDiffer();
+    assert |"passed"| == 6 && |"failed"| == 6 && "passed"[0] != "failed"[0];
+    assert |"pending"| == |"skipped"| == 7;
+    assert |"verified"| == 8 && |"built"| == 5;
+  }
+
+  lemma SameHash(consts: Constants, a: map<string, TLA.ModelValue>, b: map<string, TLA.ModelValue>)
+    requires a.Keys == {"tla", "dfy"} && b.Keys == {"tla", "dfy"}
+    ensures HashOf(consts, a) == HashOf(consts, b) <==> a == b
+  {
+    if HashOf(consts, a) == HashOf(consts, b) {
+      assert a["tla"] == b["tla"];
+      assert a["dfy"] == b["dfy"];
+    }
+  }
+
+  lemma FreshAgrees(consts: Constants, s: State, c: string)
+    requires Usable(consts, s) && c in {"tla", "dafny", "build"}
+    ensures Fresh(consts, s, c) <==> G.Fresh(Abs(consts, s), CheckOf(c))
+  {
+    NamesDiffer();
+    PassingIs(consts);
+    SnapIsSnapshot(consts, s, c);
+    StatusMeansPassing(s.status[c], c);
+    var now := Snap(consts, s, c);
+    SameHash(consts, s.hash[c], now);
+    assert G.Rec(Abs(consts, s), CheckOf(c)) == Record(consts, s, c);
+    assert G.CurrentInput(Abs(consts, s), CheckOf(c)) == HashOf(consts, now);
+  }
+
+  lemma PhasesAre(consts: Constants, p: string)
+    requires p in Phases(consts)
+    ensures PhaseName(PhaseOf(p)) == p
+    ensures G.Rank(PhaseOf(p)) == TLA.At(Rank(consts), p) + (if p == "tla-model" then 2 else 3)
+    ensures p in {"dafny-refine", "dafny-prove"} <==> PhaseOf(p) in {G.DafnyRefine, G.DafnyProve}
+    ensures p in {"dafny-build", "implement", "validate"} <==> PhaseOf(p) in {G.DafnyBuild, G.Implement, G.Validate}
+  {
+    assert |"tla-model"| == |"implement"| == 9 && "tla-model"[0] != "implement"[0];
+    assert |"dafny-refine"| == 12 && |"dafny-prove"| == |"dafny-build"| == 11 && |"validate"| == 8;
+    assert "dafny-prove"[6] != "dafny-build"[6];
+  }
+
+  lemma GateAgrees(consts: Constants, s: State, p: string)
+    requires Usable(consts, s) && p in Phases(consts)
+    ensures GateOpen(consts, s, p) <==> G.GateOpen(Abs(consts, s), PhaseOf(p))
+  {
+    var a := Abs(consts, s);
+    PhasesAre(consts, p);
+    FreshAgrees(consts, s, "tla");
+    FreshAgrees(consts, s, "dafny");
+    G.CheckSatisfiedIsFresh(a, G.Tla);
+    G.CheckSatisfiedIsFresh(a, G.Dafny);
+    NamesDiffer();
+    assert GateOpen(consts, s, p) <==> forall c :: c in Gate(consts, p) ==> Fresh(consts, s, c);
+    if p in {"dafny-refine", "dafny-prove"} {
+      assert Gate(consts, p) == {"tla"};
+    } else if p in {"dafny-build", "implement", "validate"} {
+      assert Gate(consts, p) == {"tla", "dafny"};
+    } else {
+      assert Gate(consts, p) == {};
+    }
+  }
+
+  // ------------------------------------------------------------------ operations
+
+  method Start(consts: Constants) returns (post: State)
+    requires Assumptions(consts)
+    requires exists next: State :: Initial(consts, next)
+    ensures Initial(consts, post)
+  {
+    ghost var next: State :| Initial(consts, next);
+    assert next.content["tla"] in consts.Contents;
+    var v :| v in consts.Contents;
+    var none := map["tla" := consts.None, "dfy" := consts.None];
+    var nothing := map["tla" := none, "dafny" := none, "build" := none];
+    assert none == NoSnapshot(consts);
+    post := State(map["tla" := v, "dfy" := v],
+                  map["tla" := "pending", "dafny" := "pending", "build" := "pending"],
+                  nothing, nothing, nothing, "tla-model", "open");
+  }
+
+  method Edit(consts: Constants, pre: State, f: string, v: TLA.ModelValue) returns (post: State)
+    requires Assumptions(consts) && Invariant(consts, pre)
+    requires f in Files(consts) && v != TLA.At(pre.content, f)
+    ensures Model.Edit(consts, pre, post, f, v)
+  {
+    post := pre.(content := pre.content[f := v]);
+  }
+
+  method StartCheck(consts: Constants, pre: State, c: string) returns (post: State)
+    requires Assumptions(consts) && Invariant(consts, pre)
+    requires c in {"tla", "dafny"} && TLA.At(pre.running, c) == NoSnapshot(consts)
+    ensures Model.StartCheck(consts, pre, post, c)
+  {
+    InvariantIsUsable(consts, pre);
+    post := StartCheckStep(consts, pre, c);
+  }
+
+  method StartCheckStep(consts: Constants, pre: State, c: string) returns (post: State)
+    requires Usable(consts, pre)
+    requires c in {"tla", "dafny"} && TLA.At(pre.running, c) == NoSnapshot(consts)
+    ensures Model.StartCheck(consts, pre, post, c)
+  {
+    SnapIsSnapshot(consts, pre, c);
+    post := pre.(running := pre.running[c := Snap(consts, pre, c)]);
+  }
+
+  method StartBuild(consts: Constants, pre: State) returns (post: State)
+    requires Assumptions(consts) && Invariant(consts, pre)
+    requires TLA.At(pre.running, "build") == NoSnapshot(consts)
+    ensures Model.StartBuild(consts, pre, post)
+  {
+    InvariantIsUsable(consts, pre);
+    SnapIsSnapshot(consts, pre, "build");
+    post := pre.(running := pre.running["build" := Snap(consts, pre, "build")]);
+  }
+
+  // The verdict is recorded with the hash taken at the start.
+  function Recorded(pre: State, c: string, v: string): State
+    requires c in pre.running
+  {
+    pre.(status := pre.status[c := v], hash := pre.hash[c := pre.running[c]])
+  }
+
+  lemma RecordedAgrees(consts: Constants, pre: State, c: string, v: string)
+    requires Usable(consts, pre) && c in {"tla", "dafny", "build"} && v in Verdicts(consts, c)
+    ensures Usable(consts, Recorded(pre, c, v))
+    ensures G.SetRec(Abs(consts, pre), CheckOf(c), G.CheckRecord(StatusOf(v), G.Some(HashOf(consts, pre.running[c]))))
+         == Abs(consts, Recorded(pre, c, v))
+  {
+    NamesDiffer();
+    PassingIs(consts);
+    assert v in Known();
+  }
+
+  // What the model calls open, own and fwd is what G.AutoAdvance asks.
+  lemma MoveAgrees(consts: Constants, pre: State, c: string, v: string)
+    requires Usable(consts, pre) && c in {"tla", "dafny", "build"} && v in Verdicts(consts, c)
+    ensures AutoTarget(consts, c) in Phases(consts)
+    ensures PhaseOf(AutoTarget(consts, c)) == G.AutoTarget(CheckOf(c))
+    ensures FinishCheck_move(consts, pre, v, c) <==>
+      G.Finish(Abs(consts, pre), CheckOf(c), StatusOf(v), HashOf(consts, pre.running[c])).phase != PhaseOf(pre.phase)
+    ensures FinishCheck_move(consts, pre, v, c) ==> FinishCheck_open(consts, pre, c, v)
+  {
+    NamesDiffer();
+    PassingIs(consts);
+    RecordedAgrees(consts, pre, c, v);
+    var recorded := Recorded(pre, c, v);
+    var target := AutoTarget(consts, c);
+    assert target == if c == "tla" then "dafny-refine" else if c == "dafny" then "dafny-build" else "implement";
+    PhasesAre(consts, target);
+    PhasesAre(consts, pre.phase);
+    StatusMeansPassing(v, c);
+    FreshAgrees(consts, recorded, c);
+    GateAgrees(consts, recorded, target);
+    assert FinishCheck_st(consts, pre, c, v) == recorded.status;
+    assert FinishCheck_h(consts, pre, c) == recorded.hash;
+    assert FinishCheck_open(consts, pre, c, v) <==> GateOpen(consts, recorded, target);
+    assert FinishCheck_own(consts, pre, c, v) <==> Fresh(consts, recorded, c);
+  }
+
+  method FinishCheck(consts: Constants, pre: State, c: string, v: string) returns (post: State)
+    requires Assumptions(consts) && Invariant(consts, pre)
+    requires c in Checks(consts) && v in Verdicts(consts, c)
+    requires TLA.At(pre.running, c) != NoSnapshot(consts)
+    ensures Model.FinishCheck(consts, pre, post, c, v)
+  {
+    InvariantIsUsable(consts, pre);
+    post := FinishCheckStep(consts, pre, c, v);
+  }
+
+  method FinishCheckStep(consts: Constants, pre: State, c: string, v: string) returns (post: State)
+    requires Usable(consts, pre)
+    requires c in Checks(consts) && v in Verdicts(consts, c)
+    requires TLA.At(pre.running, c) != NoSnapshot(consts)
+    ensures Model.FinishCheck(consts, pre, post, c, v)
+  {
+    MoveAgrees(consts, pre, c, v);
+    var snapshot := pre.running[c];
+    var after := G.Finish(Abs(consts, pre), CheckOf(c), StatusOf(v), HashOf(consts, snapshot));
+    var moved := after.phase != PhaseOf(pre.phase);
+    PhasesAre(consts, AutoTarget(consts, c));
+    var none := map["tla" := consts.None, "dfy" := consts.None];
+    assert none == NoSnapshot(consts);
+    post := Recorded(pre, c, v).(
+      examined := pre.examined[c := snapshot],
+      running := pre.running[c := none],
+      phase := if moved then PhaseName(after.phase) else pre.phase,
+      entry := if moved then "open" else pre.entry);
+  }
+
+  method Enter(consts: Constants, pre: State, p: string) returns (post: State)
+    requires Assumptions(consts) && Invariant(consts, pre)
+    requires p in Enterable(consts)
+    ensures Model.Enter(consts, pre, post, p)
+  {
+    InvariantIsUsable(consts, pre);
+    post := EnterStep(consts, pre, p);
+  }
+
+  method EnterStep(consts: Constants, pre: State, p: string) returns (post: State)
+    requires Usable(consts, pre)
+    requires p in Enterable(consts)
+    ensures Model.Enter(consts, pre, post, p)
+  {
+    GateAgrees(consts, pre, p);
+    PhasesAre(consts, p);
+    PhasesAre(consts, "validate");
+    // The model's step is the one with --force; without it a closed gate
+    // means no step at all.
+    var after := G.Enter(Abs(consts, pre), PhaseOf(p), true).value;
+    post := pre.(phase := PhaseName(after.phase), entry := if after.overrides == [] then "open" else "forced");
+  }
+
+  method Validate(consts: Constants, pre: State) returns (post: State)
+    requires Assumptions(consts) && Invariant(consts, pre)
+    requires GateOpen(consts, pre, "validate") && TLA.At(pre.status, "build") != "failed"
+    ensures Model.Validate(consts, pre, post)
+  {
+    InvariantIsUsable(consts, pre);
+    post := ValidateStep(consts, pre);
+  }
+
+  method ValidateStep(consts: Constants, pre: State) returns (post: State)
+    requires Usable(consts, pre)
+    requires GateOpen(consts, pre, "validate") && TLA.At(pre.status, "build") != "failed"
+    ensures Model.Validate(consts, pre, post)
+  {
+    GateAgrees(consts, pre, "validate");
+    PhasesAre(consts, "validate");
+    var after := G.ValidateSpec(Abs(consts, pre)).value;
+    post := pre.(phase := PhaseName(after.phase), entry := "open");
+  }
 }

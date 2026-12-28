@@ -1,4 +1,10 @@
 file_format_version = "1.0"
 dafny_version = "4.9.1.0"
+[options_by_module.TLA]
+legacy-module-names = false
+[options_by_module.Model]
+legacy-module-names = false
+[options_by_module.Gates]
+legacy-module-names = false
 [options_by_module.PhaseGates]
 legacy-module-names = false

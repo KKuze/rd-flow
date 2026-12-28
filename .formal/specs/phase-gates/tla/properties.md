@@ -13,6 +13,8 @@ One line per property in `model.tla`, linked to `requirements.md`.
   `timeout` never open a gate.
 - `EntrySound` (INV3) — a gated phase was entered with its gate open, or via
   a recorded `--force` override; never silently.
+- `ClosedOnlyByValidate` (INV4) — the `validate` phase is entered through its
+  open gate only; an override never closes a spec (F7).
 - `Inv` — conjunction of the above; the invariant in `model.cfg`.
 - `AutoAdvanceOwnFresh` (action property, D1) — a check that moves the
   phase on finishing is itself fresh afterwards.
@@ -33,13 +35,12 @@ so the model is not vacuous.
 - Non-passing verdicts collapsed to `failed` (= failed/error/timeout) and
   `skipped`.
 - Ungated phases collapsed to `tla-model`.
-- Result (`AutoAdvanceGated = TRUE`): 5,517,184 states generated,
-  367,416 distinct, no error.
+- Result: 14,875,156 states generated, 1,042,020 distinct, no error.
 
 ## Counter-example bank
 
-All three found with `AutoAdvanceGated = FALSE`, i.e. the code as of PR #5,
-where a passing check moved `current_phase` unconditionally. All violate
+The first three were found without `open` in the definition of `move` in
+`FinishCheck`, i.e. the code as of PR #5, where a passing check moved `current_phase` unconditionally. All violate
 INV3 `EntrySound`; all were reproduced against the real CLI or are covered by
 `test/phase-gates.test.js`. Fixed by `integrity.autoAdvance`, which applies
 the target phase's gate to automatic transitions.
@@ -49,6 +50,8 @@ the target phase's gate to automatic transitions.
    `status.tla = pending` → `phase = dafny-build`, `entry = unchecked`.
    Reproduced: `rd-flow gate demo dafny-build` reported `ok: false` while
    `current_phase: dafny-build`.
+   Since the contract is derived from the model, `dafny verify` also refuses
+   to run before the TLA+ check has passed.
 2. **Model edited while TLC runs** (`tla.js` `runCheck`).
    `StartCheck(tla)` at c0 → `Edit(tla)` to c1 → `FinishCheck(tla, passed)`
    → `phase = dafny-refine` although the recorded hash (c0) is already stale.

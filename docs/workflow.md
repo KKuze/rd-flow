@@ -46,7 +46,11 @@ Note: TLC requires the module name to match the file name, so
 `model.tla` always declares `MODULE model`.
 
 \* `dafny-build` is **optional**. Targets: `cs | java | go | js | py | cpp | rs`.
-Skip with `rd-flow advance <name> implement` if hand-translating from the
+`dafny scaffold` and `dafny verify` derive the contract from the TLA+ model
+(`dafny/model.dfy`, `dafny/contract.dfy`); you write `dafny/spec.dfy`. See
+`contract.md`.
+
+Skip the build with `rd-flow advance <name> implement` if hand-translating from the
 Dafny spec. The emitted artefacts land under
 `.formal/specs/<name>/dafny/out/<target>/` and a `build-report.md` is
 written alongside the proof report.
@@ -58,23 +62,25 @@ and regenerates `status.md`.
 
 | Verdict                       | Meaning                                                        |
 | ----------------------------- | -------------------------------------------------------------- |
-| `passed` / `verified` / `built` | Success. TLC must print *"No error has been found"*; Dafny must print its verifier tally with at least 1 verified and 0 errors; build must emit files. |
-| `failed`                      | The tool ran and found a problem (property violation, proof obligation not discharged, build failure), or Dafny found nothing to prove. |
-| `error`                       | The tool could not do its job (parse/resolution error, crash, unexpected output). |
+| `passed` / `verified` / `built` | Success. TLC must print *"No error has been found"*, with no state left unexplored; Dafny must print its verifier tally with at least 1 verified and 0 errors, and the contract must agree with TLC; build must emit files. |
+| `failed`                      | The tool ran and found a problem (property violation, proof obligation not discharged, build failure), or it checked nothing: no reachable state, no INVARIANT or PROPERTY in `model.cfg`, nothing to prove. Also a construct in `dafny/` that bypasses proof, or a contract that differs from TLC. |
+| `error`                       | The tool could not do its job (parse/resolution error, crash, unexpected output, a TLC run that stopped early, a model outside the supported TLA+ subset). |
 | `timeout`                     | Killed after the configured timeout.                           |
 | `skipped`                     | Tool not installed. The phase is **incomplete**, not passed.   |
 
 Any verdict other than success makes the command exit 1, so scripts and CI
 stop there. The report and `manifest.yaml` are written either way.
 
-Each run records the exit code, duration, and a SHA-256 of its input files
-(`model.tla` + `model.cfg` for TLA+, `spec.dfy` for Dafny) in
-`manifest.yaml`.
+Each run records the exit code, duration, and a SHA-256 of its input files in
+`manifest.yaml`: every `.tla` / `.cfg` in `tla/` for TLA+; those and every
+`.dfy` in `dafny/` for `dafny verify`, whose contract comes from the model; the
+`.dfy` files for `dafny build`.
 
 ### Gates and staleness
 
 A check result only counts while its inputs are unchanged. Editing
-`model.tla` after a passing run makes the TLA+ result **stale**.
+`model.tla` after a passing run makes the TLA+ result **stale**, and the Dafny
+result with it.
 `rd-flow status <name>` reports `checks.<check>.stale` live; `status.md`
 shows the staleness as of its last render.
 
@@ -85,9 +91,13 @@ Forward transitions are gated:
 | `dafny-refine`, `dafny-prove`              | TLA+                           |
 | `dafny-build`, `implement`, `validate`     | TLA+ and Dafny                 |
 
+`validate` is entered by `rd-flow validate` only. `advance` refuses it, also
+with `--force`.
+
 `dafny scaffold`, `dafny build`, `impl scaffold` and `advance` refuse to
 proceed through a closed gate. `--force` overrides it and appends an entry
-to `manifest.overrides` (also shown in `status.md`). Running a check is
+to `manifest.overrides` (also shown in `status.md` and
+`validation-report.md`). Running a check is
 never gated.
 
 For CI or a pre-merge hook:
@@ -132,7 +142,8 @@ families of check and writes `validation-report.md`:
 
 1. **Artefact presence** — every phase before `validate` left its file
    behind (`brief.md`, `requirements.md`, `tla/model.tla`, `tla/model.cfg`,
-   `dafny/spec.dfy`, `implementation/plan.md`, `implementation/mapping.md`).
+   `dafny/spec.dfy`, `dafny/model.dfy`, `dafny/contract.dfy`,
+   `implementation/plan.md`, `implementation/mapping.md`).
 2. **Gates** — `checks.tla` is `passed` and `checks.dafny` is `verified`.
    Every other verdict (`pending`, `failed`, `error`, `timeout`,
    `skipped`) blocks. `dafny_build` is optional: it blocks only when an
@@ -143,27 +154,37 @@ families of check and writes `validation-report.md`:
    fresh clone does not invalidate a result.
 4. **Mapping** — each row of `mapping.md` is resolved on both sides. The
    left column (`tla/model.tla::Inv`) must name a file inside the spec
-   directory, and the symbol after `::` must appear in it. The right column
-   (`src/ledger.js:42`) must name a file relative to the project root, and
+   directory, and the symbol after `::` must appear in it outside comments. The right column
+   (`src/ledger.js:42`) must name a file relative to the project root that
+   is not part of the specification itself (`dafny/out/` is code), and
    the line number, if given, must be within it. Unfilled template cells
-   like `(file:lineno)` count as blockers.
-5. **Mapped code** — closing a spec records a hash of every file in the
-   right column (`checks.validation.code_hashes`). If one of them changes
-   later, `rd-flow status` lists it under `checks.validation.changed_code`
-   and validation blocks: rd-flow cannot tell whether the new code still
-   realises the spec. Check the rows it names, then run
-   `rd-flow validate <name> --accept-code` to confirm and record the new
-   code. Whole files are compared, so unrelated edits to a mapped file also
-   ask for confirmation. A spec closed before rd-flow recorded these hashes
-   gets them the next time it validates.
+   like `(file:lineno)` count as blockers. Every operation of the contract
+   needs a row.
+5. **Unchanged since closing** — closing a spec records a hash of every file
+   in the right column (`checks.validation.code_hashes`) and of
+   `requirements.md`, the TLA+ files and the Dafny files you write
+   (`spec_hashes`). If one of them changes later, or a file joins or leaves
+   the mapping, `rd-flow status` lists it under
+   `checks.validation.changed_since_closed` and validation blocks: rd-flow
+   cannot tell whether code and spec still belong together. Check what the
+   change affects, then run `rd-flow validate <name> --accept-code` to
+   confirm and record the new state. Whole files are compared, so unrelated
+   edits also ask for confirmation. The first validation after upgrading from
+   an rd-flow that recorded only the code asks once.
+
+What stays a judgement of yours, because no check here can make it: whether a
+row is true, whether the code it cites relies on files no row mentions, and
+whether every requirement is covered by the model and the mapping.
 
 Findings land on `manifest.yaml.blockers`; `current_phase` only becomes
-`validate` when that list is empty. The command exits 1 when blocked.
+`validate` when that list is empty. The command exits 1 when blocked. A spec
+that is edited later stays in that phase; `closed` in `rd-flow status` says
+whether it still counts as closed. Moving it to another phase reopens it.
 
 | Flag           | Effect                                              |
 | -------------- | --------------------------------------------------- |
-| `--accept-code` | confirm that changed mapped code still realises the spec |
-| `--no-advance` | run the checks and report, but never change the phase or the recorded code hashes |
+| `--accept-code` | confirm that spec and mapped code still belong together after a change to either |
+| `--no-advance` | run the checks and report, but never change the phase or the recorded hashes |
 | `--json`       | print the structured result instead of a summary     |
 | `--strict`     | no effect; kept for scripts written when a blocked run exited 0 |
 

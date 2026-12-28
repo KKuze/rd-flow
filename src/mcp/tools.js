@@ -4,8 +4,9 @@
 //
 //   run(projectRoot, args)  → plain object, returned as structuredContent
 //   killable                → safe to kill when the client cancels. Only for
-//                             checks that write nothing until their tool has
-//                             finished; anything else runs to completion so
+//                             checks that record no verdict until their tools have
+//                             finished (dafny_verify may already have rewritten
+//                             the generated files, which is harmless); anything else runs to completion so
 //                             it can finish or roll back.
 
 import { install } from '../installer/install.js';
@@ -65,7 +66,7 @@ export const TOOLS = {
     run: (root, { name, phase }) => workflow.gate(root, name, phase),
   },
   workflow_advance: {
-    description: 'Move a spec to a phase. Refused when the gate for that phase is closed.',
+    description: 'Move a spec to a phase. Refused when the gate for that phase is closed, and always for `validate`, which only validate_run enters.',
     input: object({ name: NAME, phase: PHASE, force: FORCE_GATE }, ['name', 'phase']),
     annotations: DESTRUCTIVE,
     run: (root, { name, phase, force }) => workflow.advance(root, name, phase, { force }),
@@ -97,13 +98,13 @@ export const TOOLS = {
       withOk(tla.runCheck(root, name, { timeout }), PASSING.tla),
   },
   dafny_scaffold: {
-    description: 'Write the Dafny templates for a spec. Needs a fresh passing TLA+ check. Existing files are kept.',
+    description: 'Derive dafny/model.dfy and dafny/contract.dfy from tla/model.tla (always rewritten) and write dafny/spec.dfy with the operations to implement (kept if it exists). Needs a fresh passing TLA+ check and a model within the supported TLA+ subset.',
     input: object({ name: NAME, force: FORCE_GATE }, ['name']),
     annotations: ADDITIVE,
     run: (root, { name, force }) => dafny.scaffold(root, name, { force }),
   },
   dafny_verify: {
-    description: `Verify dafny/spec.dfy and record the verdict. May take minutes. ${VERDICT_NOTE} Details are in the file at \`report\`.`,
+    description: `Re-derive the contract from tla/model.tla, prove that dafny/spec.dfy meets it, compare the contract with TLC, and record the verdict. Needs a fresh passing TLA+ check. May take minutes. ${VERDICT_NOTE} Details are in the file at \`report\`.`,
     input: object({ name: NAME, timeout_seconds: TIMEOUT }, ['name']),
     annotations: ADDITIVE,
     killable: true,
@@ -127,14 +128,14 @@ export const TOOLS = {
     run: (root, { name, force }) => impl.scaffold(root, name, { force }),
   },
   validate_run: {
-    description: 'Check that every artefact exists, both checks are passing and fresh, mapping.md resolves, and the mapped code has not changed since the spec was last closed; write validation-report.md. Closes the spec only when `blockers` is empty.',
+    description: 'Check that every artefact exists, both checks are passing and fresh, mapping.md resolves and covers every contract operation, and neither the spec nor the mapped code has changed since the spec was last closed; write validation-report.md. Closes the spec only when `blockers` is empty.',
     input: object(
       {
         name: NAME,
         advance: { type: 'boolean', description: 'Set false to report without changing the phase. Default: true.' },
         accept_code: {
           type: 'boolean',
-          description: 'Confirm that mapped code reported as changed still realises the spec. Only after re-reading each changed file against its mapping.md rows.',
+          description: 'Confirm that spec and mapped code reported as changed still belong together. Only after re-reading each changed file against the mapping.md rows it affects.',
         },
       },
       ['name'],

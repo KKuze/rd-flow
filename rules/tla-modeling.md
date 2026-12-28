@@ -17,6 +17,15 @@ Rules:
    property depends on.
 6. Constants are the model's knobs: keep them small for TLC, but make sure
    the bound is documented in `properties.md`.
+7. The Dafny contract is translated from the model, so stay within what the
+   translation supports: finite sets, functions, records, sequences, integers,
+   strings, `IF` / `CASE` / `LET`, quantifiers over finite sets. Not `CHOOSE`,
+   recursion, `INSTANCE`, or values of different types in one variable (use a
+   model value or a record with a flag instead of mixing).
+8. State the type of every variable in an invariant (`TypeOK`).
+9. Bind what the environment decides around the action
+   (`\E r \in Results : Finish(r)`): it becomes a parameter that the
+   implementation must handle for every value.
 
 Exit condition: `Inv` references each safety requirement by name, every
 liveness requirement has a TLA+ formula, and the model type-checks under

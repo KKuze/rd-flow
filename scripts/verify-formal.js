@@ -8,9 +8,12 @@
 //                                    re-checking it is a failure)
 //   - spec closed (phase validate) → `validate` must still pass, judged on the
 //                                    committed results, before any re-run
-//                                    refreshes them
+//                                    refreshes them. A spec that was closed
+//                                    and reopened is reported as such
 //   - tla/model.tla present        → `tla check` must be `passed`
-//   - dafny/spec.dfy present       → `dafny verify` must be `verified`
+//   - dafny/spec.dfy present       → `dafny verify` must be `verified`, and
+//                                    the committed model.dfy / contract.dfy
+//                                    must be what tla/ translates to
 //   - a dafny build was recorded   → rebuilding must give `built` *and*
 //                                    byte-identical output to what is committed
 //                                    (Dafny's emitter is deterministic)
@@ -76,6 +79,8 @@ function sameTree(a, b) {
   return null;
 }
 
+const sameFile = (a, b) => [a, b].every((f) => fs.existsSync(f)) && fs.readFileSync(a).equals(fs.readFileSync(b));
+
 // The temp copy (and the reports in it) is deleted on exit, so a failing
 // tool's output has to be shown here or it is lost.
 function readReport(file) {
@@ -116,6 +121,8 @@ function verifySpec(root, name) {
       const r = runValidate(root, name, { advance: false });
       step('validate', r.status === 'passed', `${r.status}: ${r.summary}${r.blockers.length ? ` — ${r.blockers.join('; ')}` : ''}`);
     });
+  } else if (committed?.checks.validation.code_hashes) {
+    step('validate', true, `not claimed: the spec was closed before and is now back in '${committed.current_phase}'`);
   }
 
   let checksOk = true;
@@ -128,7 +135,10 @@ function verifySpec(root, name) {
   if (fs.existsSync(p.dafny.spec)) {
     checksOk = attempt('dafny verify', () => {
       const r = dafny.runVerify(root, name);
-      return step('dafny verify', r.status === 'verified', `${r.status}: ${r.summary}`, r.report);
+      const verified = step('dafny verify', r.status === 'verified', `${r.status}: ${r.summary}`, r.report);
+      const differs = ['model', 'contract'].filter((f) => !sameFile(p.dafny[f], specPaths(REPO, name).dafny[f]));
+      return step('committed contract matches the model', !differs.length,
+        differs.length ? `dafny/${differs.join('.dfy and dafny/')}.dfy differ from what tla/ translates to` : 'identical') && verified;
     }) && checksOk;
   }
   const build = committed?.checks?.dafny_build;

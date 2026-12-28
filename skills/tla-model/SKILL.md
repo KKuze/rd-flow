@@ -17,6 +17,7 @@ description: Author the TLA+ abstract behavioural spec for an rd-flow workspace.
 3. Edit `tla/model.tla`:
    - declare variables that are *necessary* to state the invariants,
    - define `Init`, `Next` (as named action disjuncts), `Spec`,
+   - stay within the TLA+ that can be translated to Dafny (rule 7),
    - fill `Inv` so each requirement-level invariant is referenced.
 4. Update `tla/properties.md` so every formula in the model has a one-line
    English gloss.

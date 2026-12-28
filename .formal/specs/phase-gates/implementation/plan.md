@@ -17,6 +17,8 @@ make it conform.
 | `tla.js` `runCheck`, `dafny.js` `runVerify` / `runBuild` | `Finish` (hash at start, verdict, auto-advance) |
 | `workflow.js` `advance`, `dafny.js` / `implementation.js` `scaffold` | `Enter` |
 | `validate.js` `runValidate` / `checkGates` | `ValidateSpec` (F6) |
+| `integrity.js` `tlaSources`, `dafnySources` | `CurrentInput` (F1) |
+| `integrity.js` `enforceGate` refusing `validate` | `Enter(_, Validate, _)` (F7) |
 | `src/utils/lock.js`, `status.js` `updateManifest` | the model's assumption that each manifest update is atomic (Q1) |
 
 ## Changes made to conform
@@ -28,15 +30,18 @@ make it conform.
    judged, via rename-aside-and-compare (found by the Q1 stress test while
    doing this work: 34/40 updates survived before the fix).
 
+5. `dafny verify` depends on the TLA+ files too, and nothing but `validate`
+   enters the `validate` phase (F1, F7).
+
 ## Test strategy
 
 - **Conformance (spec ≡ code)**: `test/conformance/phase-gates.test.js`
   loads the Dafny-compiled JS and compares it with the real functions over
   a complete finite input space: every run kind × 19 exit codes × output
-  variants for the interpreters; 11,664 manifests on real files × 9 phases
+  variants for the interpreters; 19,440 manifests on real files × 9 phases
   for `evaluateGate`; the same × force for `enforceGate`; × 5 current phases
   × 3 checks for `autoAdvance`. It also fails if `out/js` is stale relative
-  to `spec.dfy` (rd-flow's own staleness check).
+  to the Dafny files (rd-flow's own staleness check).
 - **Counter-example replays (TLA+ → tests)**: `test/phase-gates.test.js`
   replays CE1–CE3, D1 and D2 against the real services, asserting INV3.
 - **INV1 / INV2 behaviour**: `test/integrity.test.js` (staleness, skipped
@@ -45,7 +50,7 @@ make it conform.
 
 ## Risks / deferred items
 
-- The conformance suite takes ~70 s, so it runs as
+- The conformance suite takes ~2.5 min, so it runs as
   `npm run test:conformance` (and in `npm run test:all`), not in `npm test`.
 - Residual window in lock stale-breaking (documented in `lock.js`).
 - `validate`'s artefact/mapping checks are tested, not proven.

@@ -12,16 +12,25 @@ Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
 1,234 states generated, 567 distinct states found, 0 states left on queue.
 `;
+const tally = (distinct, queued) => TLC_OK.replace('567 distinct', `${distinct} distinct`).replace(', 0 states left', `, ${queued} states left`);
 
 test('tlc: success requires exit 0 and the completion line', () => {
-  const v = interpretTlc(exited(0, TLC_OK));
+  const v = interpretTlc(exited(0, TLC_OK), 1);
   assert.equal(v.status, 'passed');
-  assert.deepEqual(v.stats, { generated: 1234, distinct: 567 });
+  assert.deepEqual(v.stats, { generated: 1234, distinct: 567, queued: 0 });
   assert.match(v.summary, /1234 states generated/);
 });
 
 test('tlc: exit 0 without completion line is an error, not a pass', () => {
-  assert.equal(interpretTlc(exited(0, 'usage: tlc ...')).status, 'error');
+  assert.equal(interpretTlc(exited(0, 'usage: tlc ...'), 1).status, 'error');
+});
+
+test('tlc: a run that checked nothing, or not everything, is not a pass', () => {
+  assert.equal(interpretTlc(exited(0, TLC_OK), 0).status, 'failed');
+  assert.equal(interpretTlc(exited(0, TLC_OK)).status, 'failed');
+  assert.equal(interpretTlc(exited(0, tally(0, 0)), 1).status, 'failed');
+  assert.equal(interpretTlc(exited(0, tally(567, 1)), 1).status, 'error');
+  assert.equal(interpretTlc(exited(0, 'Model checking completed. No error has been found.'), 1).status, 'error');
 });
 
 test('tlc: invariant violation (exit 12) is failed with the error line', () => {

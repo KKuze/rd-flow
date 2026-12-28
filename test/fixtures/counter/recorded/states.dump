@@ -1,0 +1,24 @@
+State 1:
+/\ last = a
+/\ n = 0
+
+State 2:
+/\ last = b
+/\ n = 0
+
+State 3:
+/\ last = a
+/\ n = 1
+
+State 4:
+/\ last = b
+/\ n = 1
+
+State 5:
+/\ last = a
+/\ n = 2
+
+State 6:
+/\ last = b
+/\ n = 2
+

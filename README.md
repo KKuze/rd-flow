@@ -34,8 +34,8 @@ rd-flow spec new my-feature --title "My feature" --summary "..."
 rd-flow tla scaffold my-feature
 # edit .formal/specs/my-feature/tla/model.tla
 rd-flow tla check my-feature          # must pass before Dafny
-rd-flow dafny scaffold my-feature
-# edit .formal/specs/my-feature/dafny/spec.dfy
+rd-flow dafny scaffold my-feature     # derives the contract from the model
+# fill in .formal/specs/my-feature/dafny/spec.dfy
 rd-flow dafny verify my-feature
 # optional: emit code in the target language
 rd-flow dafny build my-feature --target py
@@ -52,9 +52,15 @@ result stale until re-run. `--force` overrides a gate and records it in
 `manifest.overrides`. If `tlc` / `dafny` aren't installed, the runners
 record `skipped`, which never opens a gate. `rd-flow validate` closes the
 spec only when every check is passing and fresh and `mapping.md` resolves,
-and blocks again if the mapped code changes afterwards. `tla check`,
+and blocks again if the spec or the mapped code changes afterwards. `tla check`,
 `dafny verify`, `dafny build` and `validate` exit 1 unless they succeed.
 See `docs/workflow.md`.
+
+What the Dafny code has to satisfy is **translated from the TLA+ model**, not
+written by hand, and each `dafny verify` also compares the translation with
+the steps TLC computes. A model outside the supported part of TLA+ is refused
+with the position of what cannot be translated. `docs/contract.md` says what
+is supported, what is proved, and what is not.
 
 ## Use from an agent (MCP)
 
@@ -69,9 +75,10 @@ Run `npm install` in the rd-flow checkout first. See `docs/mcp-boundaries.md`.
 
 ## Dependencies
 
-Node >= 20 and two runtime dependencies: [`yaml`](https://www.npmjs.com/package/yaml)
-for `manifest.yaml` and [`@modelcontextprotocol/server`](https://www.npmjs.com/package/@modelcontextprotocol/server)
-for `rd-flow mcp`. TLA+ needs Java; Dafny
+Node >= 20 and three runtime dependencies: [`yaml`](https://www.npmjs.com/package/yaml)
+for `manifest.yaml`, [`@modelcontextprotocol/server`](https://www.npmjs.com/package/@modelcontextprotocol/server)
+for `rd-flow mcp`, and [`bignumber.js`](https://www.npmjs.com/package/bignumber.js), which
+Dafny's compiled output needs when the contract is compared with TLC. TLA+ needs Java; Dafny
 self-contained builds need nothing else. `rd-flow tools install` fetches
 both with pinned SHA-256 checksums.
 
@@ -79,7 +86,8 @@ both with pinned SHA-256 checksums.
 
 ```bash
 npm test                # unit + integration (node:test, no toolchain needed)
-npm run test:conformance  # verified Dafny spec ≡ implementation (~70 s)
+npm run test:conformance  # verified Dafny spec ≡ implementation (~2.5 min)
+npm run test:formal     # contract translation, with the real TLC and Dafny
 npm run test:all        # everything
 npm run smoke           # CLI end-to-end
 npm run smoke:build
@@ -95,7 +103,7 @@ npm run smoke:validate
 | --- | -------------- |
 | `test` (Linux node 20/22, macOS node 22) | `npm test` + all smoke tests |
 | `conformance` | the verified Dafny spec, compiled to JS, computes the same answers as the real code |
-| `formal` | re-runs TLC and Dafny on every committed spec with the pinned toolchain, rebuilds the compiled spec and checks it is byte-identical to the commit, re-validates closed specs, and fails if a spec was edited after its last recorded check |
+| `formal` | wrong implementations and wrong translations are rejected by the real tools; re-runs TLC and Dafny on every committed spec with the pinned toolchain, rebuilds the compiled spec and checks it and the derived contract are byte-identical to the commit, re-validates closed specs, and fails if a spec was edited after its last recorded check |
 
 `npm run verify:formal` runs the `formal` job locally (on a temp copy; the
 working tree is not touched).
@@ -135,11 +143,11 @@ rd-flow checks its own design with rd-flow. Specs live in `.formal/specs/`:
 
 | Spec          | What it models                                         | State |
 | ------------- | ------------------------------------------------------ | ----- |
-| `phase-gates` | gates, staleness, automatic transitions, verdicts | TLA+ passed · Dafny verified (24) · JS conformance · validated |
+| `phase-gates` | gates, staleness, automatic transitions, verdicts | TLA+ passed · contract derived · Dafny verified (86) · JS conformance · validated |
 
 ```bash
 node bin/rd-flow.js init                    # regenerate ignored settings/skills
-node bin/rd-flow.js tools install --tool tla
+node bin/rd-flow.js tools install
 node bin/rd-flow.js tla check phase-gates
 ```
 
@@ -153,4 +161,5 @@ compiled spec is stale).
 
 - `docs/architecture.md` — three-layer design (skills / services / artefacts)
 - `docs/workflow.md`     — end-to-end walkthrough
+- `docs/contract.md`     — how the Dafny contract follows from the TLA+ model
 - `docs/mcp-boundaries.md` — the MCP server: setup, tools, design
