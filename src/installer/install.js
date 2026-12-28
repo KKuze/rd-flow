@@ -4,7 +4,7 @@
 //   1. Create `.formal/` + subdirs in the target project.
 //   2. Copy package `templates/` -> `.formal/settings/templates/`.
 //   3. Copy package `rules/`     -> `.formal/settings/rules/`.
-//   4. Copy package `skills/`    -> `.claude/skills/`.
+//   4. Copy package `skills/`    -> the agent's skills dir (`.claude/skills/`).
 //   5. Write `.formal/config.json` describing the install.
 //
 // All copies are idempotent: existing files are preserved unless --force is
@@ -16,8 +16,19 @@ import { PACKAGE_ROOT, PKG_TEMPLATES, PKG_RULES, PKG_SKILLS, projectPaths } from
 import { ensureDir, copyTree, writeFileSafe } from '../utils/fs.js';
 import { info, step, warn } from '../utils/log.js';
 import { DEFAULT_TIMEOUTS } from '../services/config.js';
+import { claudeCode } from '../agents/claude-code.js';
 
-export function install(projectRoot, { force = false, agent = 'claude-code' } = {}) {
+// Agents rd-flow can install skills for. Add adapters under src/agents/.
+const AGENTS = { [claudeCode.id]: claudeCode };
+
+export function install(projectRoot, { force = false, agent = claudeCode.id } = {}) {
+  // Checked before anything is written.
+  if (!Object.hasOwn(AGENTS, agent)) {
+    const given = agent === true ? '--agent needs a name' : `unsupported agent '${agent}'`;
+    throw new Error(`init: ${given} (supported: ${Object.keys(AGENTS).join(', ')})`);
+  }
+  const skillsRelative = AGENTS[agent].skillsDestRelative;
+  const skillsDest = path.join(projectRoot, skillsRelative);
   const p = projectPaths(projectRoot);
   info(`installing rd-flow into ${projectRoot}`);
 
@@ -33,10 +44,9 @@ export function install(projectRoot, { force = false, agent = 'claude-code' } = 
   const rResults = copyTree(PKG_RULES, p.settingsRules, { overwrite: force });
   step(`rules: ${rResults.filter((r) => r.written).length}/${rResults.length} written`);
 
-  // 4. Skills — currently only Claude Code is wired up; add agent adapters under
-  // src/agents/ when extending to Copilot / Codex / etc.
-  ensureDir(p.claudeSkills);
-  const sResults = copyTree(PKG_SKILLS, p.claudeSkills, { overwrite: force });
+  // 4. Skills — the agent decides where they go.
+  ensureDir(skillsDest);
+  const sResults = copyTree(PKG_SKILLS, skillsDest, { overwrite: force });
   step(`skills (${agent}): ${sResults.filter((r) => r.written).length}/${sResults.length} written`);
 
   // 5. Config — bookkeeping keys are refreshed; user-owned keys (e.g.
@@ -53,7 +63,7 @@ export function install(projectRoot, { force = false, agent = 'claude-code' } = 
       specs: '.formal/specs',
       templates: '.formal/settings/templates',
       rules: '.formal/settings/rules',
-      skills: '.claude/skills',
+      skills: skillsRelative,
     },
   };
   writeFileSafe(p.config, JSON.stringify(config, null, 2) + '\n', { overwrite: true });

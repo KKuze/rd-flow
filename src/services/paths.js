@@ -18,7 +18,6 @@ export function projectPaths(projectRoot) {
   const formal = path.join(projectRoot, '.formal');
   return {
     root: projectRoot,
-    claudeSkills: path.join(projectRoot, '.claude', 'skills'),
     formal,
     settings: path.join(formal, 'settings'),
     settingsTemplates: path.join(formal, 'settings', 'templates'),

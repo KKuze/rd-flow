@@ -127,13 +127,21 @@ export const TOOLS = {
     run: (root, { name, force }) => impl.scaffold(root, name, { force }),
   },
   validate_run: {
-    description: 'Check that every artefact exists, both checks are passing and fresh, and mapping.md resolves; write validation-report.md. Closes the spec only when `blockers` is empty.',
+    description: 'Check that every artefact exists, both checks are passing and fresh, mapping.md resolves, and the mapped code has not changed since the spec was last closed; write validation-report.md. Closes the spec only when `blockers` is empty.',
     input: object(
-      { name: NAME, advance: { type: 'boolean', description: 'Set false to report without changing the phase. Default: true.' } },
+      {
+        name: NAME,
+        advance: { type: 'boolean', description: 'Set false to report without changing the phase. Default: true.' },
+        accept_code: {
+          type: 'boolean',
+          description: 'Confirm that mapped code reported as changed still realises the spec. Only after re-reading each changed file against its mapping.md rows.',
+        },
+      },
       ['name'],
     ),
     annotations: ADDITIVE,
-    run: (root, { name, advance }) => withOk(validate.runValidate(root, name, { advance }), 'passed'),
+    run: (root, { name, advance, accept_code: acceptCode }) =>
+      withOk(validate.runValidate(root, name, { advance, acceptCode }), 'passed'),
   },
   tools_status: {
     description: 'Which of TLA+ / Dafny rd-flow has installed under .formal/tools, and at which version.',

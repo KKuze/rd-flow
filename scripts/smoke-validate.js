@@ -77,7 +77,7 @@ try {
   // --- 1. Validation before any phase work: blocked on missing artefacts.
   console.log('# bare spec → blocked on missing artefacts');
   const r1 = run(['validate', SPEC]);
-  check('command exits 0 by default', r1.ok);
+  check('exits 1 when blocked', r1.status === 1);
   check('report written', existsSync(path.join(specDir, 'validation-report.md')));
   check('report shows blocked', /Status: \*\*blocked\*\*/.test(report()));
   check('missing tla model reported', /missing artefact: tla\/model\.tla/.test(report()));
@@ -144,7 +144,7 @@ try {
   run(['validate', SPEC]);
   check('unknown symbol reported', /symbol 'NoSuchOperator' not found in tla\/model\.tla/.test(report()));
 
-  // --- 8. --strict turns a blocked result into a non-zero exit.
+  // --- 8. --strict (now the default) is still accepted.
   console.log('# --strict');
   const r8 = run(['validate', SPEC, '--strict']);
   check('strict exits non-zero when blocked', !r8.ok && r8.status === 1);

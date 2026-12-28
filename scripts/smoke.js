@@ -85,7 +85,8 @@ try {
   check('mapping.md present', existsSync(path.join(specDir, 'implementation', 'mapping.md')));
 
   console.log('# validate');
-  run(['validate', SPEC]);
+  const blocked = run(['validate', SPEC], { allowFail: true });
+  check('blocked validate exits 1', blocked.status === 1);
   const validationReport = readFileSync(path.join(specDir, 'validation-report.md'), 'utf8');
   check('validation report written', /Status: \*\*(passed|blocked)\*\*/.test(validationReport));
   check('unchecked spec is blocked', /Status: \*\*blocked\*\*/.test(validationReport));

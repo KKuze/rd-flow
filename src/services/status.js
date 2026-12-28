@@ -15,7 +15,7 @@ import { specPaths } from './paths.js';
 import { ensureDir, writeFileSafe } from '../utils/fs.js';
 import { withFileLock, writeFileAtomic } from '../utils/lock.js';
 import { PHASE_ORDER } from '../workflow/phases.js';
-import { freshness } from './integrity.js';
+import { changedCode, freshness } from './integrity.js';
 import { initialManifest, parseManifest, serializeManifest, validateManifest } from './manifest.js';
 
 export const PHASES = PHASE_ORDER;
@@ -81,6 +81,8 @@ function renderStatusMd(projectRoot, name, m) {
   if (m.checks?.validation) {
     lines.push(`- Validation: ${m.checks.validation.status}` + (m.checks.validation.last_run ? ` (last: ${m.checks.validation.last_run})` : ''));
     if (m.checks.validation.summary) lines.push(`  - ${m.checks.validation.summary}`);
+    const changed = changedCode(projectRoot, m);
+    if (changed.length) lines.push(`  - **Mapped code changed since the spec was closed**: ${changed.join(', ')}`);
   }
   lines.push('');
   lines.push('## Blockers');

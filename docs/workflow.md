@@ -58,11 +58,14 @@ and regenerates `status.md`.
 
 | Verdict                       | Meaning                                                        |
 | ----------------------------- | -------------------------------------------------------------- |
-| `passed` / `verified` / `built` | Success. TLC must print *"No error has been found"*; Dafny must print its verifier tally with 0 errors; build must emit files. |
-| `failed`                      | The tool ran and found a problem (property violation, proof obligation not discharged, build failure). |
+| `passed` / `verified` / `built` | Success. TLC must print *"No error has been found"*; Dafny must print its verifier tally with at least 1 verified and 0 errors; build must emit files. |
+| `failed`                      | The tool ran and found a problem (property violation, proof obligation not discharged, build failure), or Dafny found nothing to prove. |
 | `error`                       | The tool could not do its job (parse/resolution error, crash, unexpected output). |
 | `timeout`                     | Killed after the configured timeout.                           |
 | `skipped`                     | Tool not installed. The phase is **incomplete**, not passed.   |
+
+Any verdict other than success makes the command exit 1, so scripts and CI
+stop there. The report and `manifest.yaml` are written either way.
 
 Each run records the exit code, duration, and a SHA-256 of its input files
 (`model.tla` + `model.cfg` for TLA+, `spec.dfy` for Dafny) in
@@ -124,7 +127,7 @@ Override per run with `--timeout <sec>` on `tla check`, `dafny verify`, and
 rd-flow validate <name>
 ```
 
-Validation is the only phase that *refuses* to advance. It runs four
+Validation is the only phase that *refuses* to advance. It runs five
 families of check and writes `validation-report.md`:
 
 1. **Artefact presence** — every phase before `validate` left its file
@@ -144,15 +147,25 @@ families of check and writes `validation-report.md`:
    (`src/ledger.js:42`) must name a file relative to the project root, and
    the line number, if given, must be within it. Unfilled template cells
    like `(file:lineno)` count as blockers.
+5. **Mapped code** — closing a spec records a hash of every file in the
+   right column (`checks.validation.code_hashes`). If one of them changes
+   later, `rd-flow status` lists it under `checks.validation.changed_code`
+   and validation blocks: rd-flow cannot tell whether the new code still
+   realises the spec. Check the rows it names, then run
+   `rd-flow validate <name> --accept-code` to confirm and record the new
+   code. Whole files are compared, so unrelated edits to a mapped file also
+   ask for confirmation. A spec closed before rd-flow recorded these hashes
+   gets them the next time it validates.
 
 Findings land on `manifest.yaml.blockers`; `current_phase` only becomes
-`validate` when that list is empty.
+`validate` when that list is empty. The command exits 1 when blocked.
 
 | Flag           | Effect                                              |
 | -------------- | --------------------------------------------------- |
-| `--strict`     | exit non-zero when blocked (use this in CI)          |
-| `--no-advance` | run the checks and report, but never change the phase |
+| `--accept-code` | confirm that changed mapped code still realises the spec |
+| `--no-advance` | run the checks and report, but never change the phase or the recorded code hashes |
 | `--json`       | print the structured result instead of a summary     |
+| `--strict`     | no effect; kept for scripts written when a blocked run exited 0 |
 
 ## 4. Resume
 

@@ -9,19 +9,26 @@
 // The output is a *findings list*. Blockers land on `manifest.blockers`; the
 // spec only advances to `validate` when that list is empty. Per
 // rules/validation.md we never silently close a spec.
+//
+// Closing a spec records a hash of every code file mapping.md cites. Whether
+// changed code still realises the spec is a judgement this module cannot
+// make, so a later change blocks until someone confirms it (`acceptCode`).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { specPaths } from './paths.js';
 import { exists, readFile, writeFileSafe } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
-import { freshness, PASSING } from './integrity.js';
+import { changedCode, codeHash, freshness, PASSING } from './integrity.js';
 
 // A mapping cell that has not been filled in yet: the template's
 // `(file:lineno)`, an empty cell, a dash, or an explicit TODO marker.
 const PLACEHOLDER_RE = /^$|^\(.*\)$|^-+$|^(tbd|todo|n\/a|none|pending)$/i;
 
-export function runValidate(projectRoot, name, { advance = true } = {}) {
+export function runValidate(projectRoot, name, { advance = true, acceptCode = false } = {}) {
+  if (acceptCode && !advance) {
+    throw new Error('validate: --accept-code closes the spec, so it cannot be combined with --no-advance');
+  }
   const p = specPaths(projectRoot, name);
   if (!exists(p.root)) throw new Error(`spec '${name}' not found`);
 
@@ -33,6 +40,7 @@ export function runValidate(projectRoot, name, { advance = true } = {}) {
   findings.push(...checkGates(projectRoot, manifest));
   const { rows, findings: mappingFindings } = checkMapping(projectRoot, p);
   findings.push(...mappingFindings);
+  if (!acceptCode) findings.push(...checkCodeUnchanged(projectRoot, manifest, rows));
 
   const blockers = findings.filter((f) => f.level === 'blocker').map((f) => f.message);
   const notes = findings.filter((f) => f.level === 'note').map((f) => f.message);
@@ -50,7 +58,12 @@ export function runValidate(projectRoot, name, { advance = true } = {}) {
 
   updateManifest(projectRoot, name, (m) => {
     m.artifacts.validation = status === 'passed' ? 'passed' : 'blocked';
-    m.checks.validation = { status, last_run: stamp, summary };
+    // Only closing the spec moves the reference point: a blocked run or a
+    // --no-advance progress read must not make a change look confirmed.
+    const codeHashes = status === 'passed' && advance
+      ? hashMappedCode(projectRoot, rows)
+      : m.checks.validation.code_hashes;
+    m.checks.validation = { status, last_run: stamp, summary, ...(codeHashes && { code_hashes: codeHashes }) };
     m.blockers = blockers;
     if (status === 'passed') {
       if (advance) m.current_phase = 'validate';
@@ -144,11 +157,33 @@ function checkMapping(projectRoot, p) {
     } else {
       const r = resolveCodeRef(projectRoot, row.code);
       row.codeStatus = r.ok ? 'ok' : 'broken';
+      if (r.ok) row.codeFile = r.file;
       if (!r.ok) findings.push(blocker(`${where}: ${r.reason}`));
     }
   }
 
   return { rows, findings };
+}
+
+// Files are compared whole: a row cites a line, not where the code it stands
+// for ends. A file cited for the first time has nothing to compare against.
+function checkCodeUnchanged(projectRoot, manifest, rows) {
+  const out = [];
+  for (const file of changedCode(projectRoot, manifest)) {
+    const citing = rows.filter((r) => r.codeFile === file);
+    if (!citing.length) continue; // no longer mapped, or already reported as broken
+    for (const r of citing) r.codeStatus = 'changed';
+    out.push(blocker(
+      `${file} changed since the spec was closed (mapping.md:${citing.map((r) => r.line).join(', ')}) — ` +
+      `check those rows still hold, then run \`rd-flow validate ${manifest.spec} --accept-code\``,
+    ));
+  }
+  return out;
+}
+
+function hashMappedCode(projectRoot, rows) {
+  const files = [...new Set(rows.map((r) => r.codeFile))].sort();
+  return Object.fromEntries(files.map((f) => [f, codeHash(projectRoot, f)]));
 }
 
 // ---------------- reference resolution ----------------
@@ -189,7 +224,8 @@ function resolveCodeRef(projectRoot, ref) {
       return { ok: false, reason: `code location '${ref}' points past end of file (${count} lines)` };
     }
   }
-  return { ok: true };
+  // Normalised, so `./src/a.js` and `src/a.js:3` are the same file.
+  return { ok: true, file: path.relative(projectRoot, abs).split(path.sep).join('/') };
 }
 
 function splitRef(ref) {

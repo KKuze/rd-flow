@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import { projectPaths } from './paths.js';
 import { listSpecs, createSpec, specExists } from './spec.js';
 import { readManifest, updateManifest, PHASES } from './status.js';
-import { enforceGate, evaluateGate, freshness, recordOverride } from './integrity.js';
+import { changedCode, enforceGate, evaluateGate, freshness, recordOverride } from './integrity.js';
 
 export function init(projectRoot) {
   const p = projectPaths(projectRoot);
@@ -26,7 +26,11 @@ export function status(projectRoot, name) {
 function specStatus(projectRoot, name) {
   if (!specExists(projectRoot, name)) throw new Error(`spec '${name}' not found`);
   const manifest = readManifest(projectRoot, name);
-  return { spec: name, manifest, checks: manifest ? freshness(projectRoot, name, manifest) : null };
+  const checks = manifest && {
+    ...freshness(projectRoot, name, manifest),
+    validation: { status: manifest.checks.validation.status, changed_code: changedCode(projectRoot, manifest) },
+  };
+  return { spec: name, manifest, checks };
 }
 
 function withoutSpec({ spec, ...rest }) {

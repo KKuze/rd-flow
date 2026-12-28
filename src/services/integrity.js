@@ -142,3 +142,15 @@ export function recordOverride(manifest, gate) {
   if (!Array.isArray(manifest.overrides)) manifest.overrides = [];
   manifest.overrides.push(`${new Date().toISOString()} forced into '${gate.phase}': ${gate.unmet.join('; ')}`);
 }
+
+// Mapped code: the files mapping.md cites, as they were when the spec was
+// closed (checks.validation.code_hashes, `path from project root → hash`).
+export function codeHash(projectRoot, file) {
+  return hashFiles([path.resolve(projectRoot, file)], projectRoot);
+}
+
+// Files that differ from (or no longer exist since) that point.
+export function changedCode(projectRoot, manifest) {
+  const recorded = manifest?.checks?.validation?.code_hashes || {};
+  return Object.keys(recorded).filter((f) => codeHash(projectRoot, f) !== recorded[f]);
+}

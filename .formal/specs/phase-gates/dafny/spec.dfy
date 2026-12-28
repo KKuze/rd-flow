@@ -93,7 +93,7 @@ module PhaseGates {
     case Exited   =>
       if r.exitCode == 0 then
         (if r.counts.None? then Error
-         else if r.counts.value.errors > 0 then Failed
+         else if r.counts.value.errors > 0 || r.counts.value.verified == 0 then Failed
          else Verified)
       else if r.exitCode == 4 then Failed
       else Error
@@ -228,9 +228,11 @@ module PhaseGates {
     ensures InterpretTlc(r) == Failed
   {}
 
+  // Also: a run that proved nothing is not a pass.
   lemma DafnyVerifiedOnlyWithZeroErrors(r: DafnyRun)
     ensures InterpretDafnyVerify(r) == Verified <==>
-      (r.kind == Exited && r.exitCode == 0 && r.counts.Some? && r.counts.value.errors == 0)
+      (r.kind == Exited && r.exitCode == 0 && r.counts.Some? &&
+       r.counts.value.errors == 0 && r.counts.value.verified > 0)
   {}
 
   lemma DafnyBuiltOnlyWithOutput(r: BuildRun)

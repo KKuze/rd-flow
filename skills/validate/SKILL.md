@@ -22,7 +22,11 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
    - *gate not green* — re-run `rd-flow tla check <name>` or
      `rd-flow dafny verify <name>`,
    - *check is stale* — the artefact changed after it was checked
-     (input hash mismatch); re-run that check.
+     (input hash mismatch); re-run that check,
+   - *code changed since the spec was closed* — re-read the changed file
+     against each row that cites it. Only if every row still holds, run
+     `rd-flow validate <name> --accept-code` and tell the user what you
+     checked. Never use the flag just to clear the blocker.
 4. Re-run `rd-flow validate <name>` until it reports `passed`. It sets
    `current_phase` to `validate` itself — do not use `rd-flow advance` to
    force the phase past a blocker.
@@ -30,8 +34,7 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
 
 ## Notes
 
-- `rd-flow validate <name> --strict` exits non-zero when blocked; use it
-  if you are wiring the spec into CI.
+- `rd-flow validate <name>` exits 1 when blocked, so it works as a CI step.
 - `--no-advance` runs the same checks without touching `current_phase`,
   which is useful for a mid-implementation progress read.
 ## Gates and `--force`

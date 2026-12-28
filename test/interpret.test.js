@@ -52,10 +52,10 @@ test('dafny verify: success', () => {
   assert.deepEqual(v.counts, { verified: 7, errors: 0 });
 });
 
-test('dafny verify: zero verified passes but warns about vacuity', () => {
+test('dafny verify: nothing verified is failed, not a vacuous pass', () => {
   const v = interpretDafnyVerify(exited(0, 'Dafny program verifier finished with 0 verified, 0 errors'));
-  assert.equal(v.status, 'verified');
-  assert.match(v.summary, /WARNING/);
+  assert.equal(v.status, 'failed');
+  assert.match(v.summary, /nothing to prove/);
 });
 
 test('dafny verify: exit 0 without verifier line is error', () => {
