@@ -63,11 +63,12 @@ export function compareWithTlc({ translation, config, tlaDir, distinctStates, tl
     const reachable = distinctStates <= LISTED_STATES ? dumpStates(dir, tlc) : simulateStates(dir, tlc);
     if (reachable.status) return reachable;
     const sources = pick(reachable.states, all ? Infinity : SAMPLE_STATES);
-    const steps = probe(dir, tlc, translation, config, stateDisjunction(sources), 2);
+    const parts = namePartsOfModel(dir, translation);
+    const steps = probe(dir, tlc, config, stateDisjunction(sources), 2);
     if (steps.status) return steps;
-    const enabled = probeEnabled(dir, tlc, translation, config, stateDisjunction(sources));
+    const enabled = probeEnabled(dir, tlc, config, parts.can, stateDisjunction(sources));
     if (enabled.status) return enabled;
-    const start = probe(dir, tlc, translation, config, sourceText(dir, translation.initial), 1);
+    const start = probe(dir, tlc, config, parts.start, 1);
     if (start.status) return start;
 
     context.compare = () => check({ translation, config, rt, steps, enabled, start, others: reachable.states });
@@ -159,23 +160,60 @@ function pick(items, max) {
 const indent = (text) => text.split('\n').map((l) => `      ${l}`).join('\n');
 const stateDisjunction = (states) => states.map((s) => `  \\/ ${indent(s).trimStart()}`).join('\n');
 
-// The specification's own text, moved without touching its layout (TLA+
-// junction lists depend on columns).
-function sourceText(dir, locs) {
-  return locs.map((loc) => {
-    const lines = fs.readFileSync(path.join(dir, `${loc.file}.tla`), 'utf8').split(/\r?\n/).slice(loc.line - 1, loc.endLine);
-    lines[lines.length - 1] = lines[lines.length - 1].slice(0, loc.endColumn);
-    lines[0] = ' '.repeat(loc.column - 1) + lines[0].slice(loc.column - 1);
-    return `(\n${lines.join('\n')}\n)`;
-  }).join(' /\\ ');
+// The specification's own text, without touching its layout (TLA+ junction
+// lists depend on columns).
+function sourceText(dir, loc) {
+  const lines = fs.readFileSync(path.join(dir, `${loc.file}.tla`), 'utf8').split(/\r?\n/).slice(loc.line - 1, loc.endLine);
+  lines[lines.length - 1] = lines[lines.length - 1].slice(0, loc.endColumn);
+  lines[0] = ' '.repeat(loc.column - 1) + lines[0].slice(loc.column - 1);
+  return `(\n${lines.join('\n')}\n)`;
+}
+
+// Gives the parts of the specification that the probes need a name. Each is
+// defined at the end of the file it was written in, where it means the same:
+// from the probe's own module, LOCAL definitions would not be visible.
+//   RdFlowNext, RdFlowStart0…       the next-state action, the initial predicate
+//   RdFlowAct<i>, RdFlowDom<i>_<j>  action i, and the bounds of its argument j
+//                                   (both take the arguments bound before)
+function namePartsOfModel(dir, translation) {
+  const added = new Map(); // file → definitions
+  const define = (name, loc, params = []) => {
+    const visible = params.filter((p) => p.file === loc.file).map((p) => p.name);
+    if (!added.has(loc.file)) added.set(loc.file, []);
+    added.get(loc.file).push(`${name}${visible.length ? `(${visible.join(', ')})` : ''} ==`, sourceText(dir, loc));
+    // How the probe refers to it, with its own names for the arguments.
+    const args = params.flatMap((p, i) => (p.file === loc.file ? [`rdFlow${i}`] : []));
+    return `${name}${args.length ? `(${args.join(', ')})` : ''}`;
+  };
+  define('RdFlowNext', translation.next);
+  const start = translation.initial.map((loc, i) => define(`RdFlowStart${i}`, loc)).join(' /\\ ');
+  const can = translation.operations.map(({ action, binds }, i) => {
+    const params = [];
+    const domains = binds.flatMap((b, j) => {
+      const domain = define(`RdFlowDom${i}_${j}`, b.domain, params);
+      params.push(...b.names.map((name) => ({ name, file: b.domain.file })));
+      return b.names.map(() => domain);
+    });
+    const inner = `IF ENABLED ${define(`RdFlowAct${i}`, action, params)} THEN {<<${params.map((_, k) => `rdFlow${k}`).join(', ')}>>} ELSE {}`;
+    return domains.reduceRight((text, domain, k) => `UNION {${text} : rdFlow${k} \\in ${domain}}`, inner);
+  });
+  for (const [file, text] of added) {
+    const at = translation.files.get(file);
+    if (!at) throw new Error(`cannot tell where ${file}.tla ends`);
+    const lines = fs.readFileSync(path.join(dir, `${file}.tla`), 'utf8').split(/\r?\n/);
+    const end = lines[at.endLine - 1];
+    const body = end.slice(0, at.endColumn).replace(/=+$/, '');
+    lines.splice(at.endLine - 1, 1, body, ...text, end.slice(body.length));
+    fs.writeFileSync(path.join(dir, `${file}.tla`), lines.join('\n'));
+  }
+  return { start, can };
 }
 
 // Runs TLC on the original model from the given states for `depth - 1` steps
 // and returns the states and labelled steps it finds.
-function probe(dir, tlc, translation, config, init, depth) {
-  return runProbe(dir, tlc, config, `probe${depth}`, [
+function probe(dir, tlc, config, init, depth) {
+  return runProbe(dir, tlc, config, `probe${depth}`, 'RdFlowNext', [
     'RdFlowInit ==', init,
-    'RdFlowNext ==', sourceText(dir, [translation.next]),
     `RdFlowDepth == TLCGet("level") <= ${depth}`,
   ]);
 }
@@ -183,23 +221,17 @@ function probe(dir, tlc, translation, config, init, depth) {
 // For each given state, the arguments with which each action can happen, as
 // TLC's own ENABLED sees it: { states: Map(id → text) } with a variable
 // RdFlowCan holding one set of argument tuples per operation.
-function probeEnabled(dir, tlc, translation, config, init) {
-  const can = translation.operations.flatMap(({ action, binds }, i) => {
-    const names = binds.flatMap((b) => b.names.map((name) => ({ name, domain: b.domain })));
-    const inner = `IF ENABLED ${sourceText(dir, [action])}\nTHEN {<<${names.map((n) => n.name).join(', ')}>>} ELSE {}`;
-    return [`RdFlowCan${i} ==`, names.reduceRight((text, n) => `UNION {${text} : ${n.name} \\in ${sourceText(dir, [n.domain])}}`, inner)];
-  });
-  return runProbe(dir, tlc, config, 'enabled', [
+function probeEnabled(dir, tlc, config, can, init) {
+  return runProbe(dir, tlc, config, 'enabled', 'RdFlowNone', [
     'VARIABLE RdFlowCan',
-    ...can,
     'RdFlowStates ==', init,
-    `RdFlowInit == RdFlowStates /\\ RdFlowCan = <<${translation.operations.map((_, i) => `RdFlowCan${i}`).join(', ')}>>`,
-    "RdFlowNext == FALSE /\\ RdFlowCan' = RdFlowCan",
+    `RdFlowInit == RdFlowStates /\\ RdFlowCan = <<${can.join(',\n  ')}>>`,
+    "RdFlowNone == FALSE /\\ RdFlowCan' = RdFlowCan",
     'RdFlowDepth == TRUE',
   ]);
 }
 
-function runProbe(dir, tlc, config, name, text) {
+function runProbe(dir, tlc, config, name, next, text) {
   const assignments = constantAssignments(config.constants);
   const known = new Set([...assignments.map((a) => a.name)]);
   // Model values written only inside other values, e.g. Procs = {p1, p2}.
@@ -214,7 +246,7 @@ function runProbe(dir, tlc, config, name, text) {
     ...text,
     '====', ''].join('\n'));
   fs.writeFileSync(path.join(dir, 'RdFlowProbe.cfg'), [
-    'INIT RdFlowInit', 'NEXT RdFlowNext', 'CONSTRAINT RdFlowDepth', 'CHECK_DEADLOCK FALSE',
+    'INIT RdFlowInit', `NEXT ${next}`, 'CONSTRAINT RdFlowDepth', 'CHECK_DEADLOCK FALSE',
     ...(assignments.length || values.size ? ['CONSTANTS', config.constants, ...[...values].map((v) => `${v} = ${v}`)] : []), ''].join('\n'));
   const dot = path.join(dir, `${name}.dot`);
   const run = tlc([...REPRODUCIBLE, '-dump', 'dot,actionlabels', dot, '-config', 'RdFlowProbe.cfg', 'RdFlowProbe.tla'], dir);

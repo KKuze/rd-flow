@@ -218,6 +218,7 @@ ${every.map((o) => method(o.name, signature(o, '', o.init ? null : 'pre', o.init
     record: (t) => e.recordOf(t),
     initial: parts.init.map((n) => n.loc),
     next: parts.next.loc,
+    files: module.files,
   };
 }
 

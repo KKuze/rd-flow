@@ -202,3 +202,15 @@ test('the comparison notices with which arguments an action can happen', () => i
     assert.match(r.summary, message);
   }
 }));
+
+test('definitions the comparison cannot see from outside the model do not stop it', () => inTemp((dir) => {
+  write(dir, {
+    'helper.tla': "---- MODULE helper ----\nEXTENDS Naturals\nVARIABLE x\nLOCAL Zero == 0\nLOCAL Sizes(k) == k..2\nLOCAL Back(n, m) == x = n /\\ m = n /\\ x' = Zero\nLOCAL Origin == x = Zero\nReturn == \\E n \\in 1..2 : \\E m \\in Sizes(n) : Back(n, m)\nBegin == Origin\n====\n",
+    'model.tla': "---- MODULE model ----\nEXTENDS helper\nLOCAL Limits == {1, 2}\nLOCAL Up(i) == x < i /\\ x' = x + 1\nLOCAL Next == (\\E i \\in Limits : Up(i)) \\/ Return\nSpec == Begin /\\ [][Next]_x\n====\n",
+    'model.cfg': 'SPECIFICATION Spec\n',
+  });
+  assert.deepEqual(read(dir).operations.map((o) => o.name), ['Up', 'Back']);
+  const r = comparing(dir, (run) => run, 3);
+  assert.equal(r.status, 'verified', r.summary);
+  assert.equal(comparing(dir, (run) => { assert.ok(run.includes('(m == n)')); return run.replace('(m == n)', '(m >= n)'); }, 3).status, 'failed');
+}));
