@@ -1,6 +1,6 @@
 ---
 name: dafny-refine
-description: Refine an rd-flow TLA+ spec into a Dafny module with concrete types and contracts. Use after TLA+ checks have passed.
+description: Implement the Dafny contract that rd-flow derives from a TLA+ spec. Use after TLA+ checks have passed.
 ---
 
 # dafny-refine
@@ -14,11 +14,15 @@ description: Refine an rd-flow TLA+ spec into a Dafny module with concrete types
 ## Steps
 
 1. Read `.formal/settings/rules/dafny-refinement.md`.
-2. Run `rd-flow dafny scaffold <name>` if `dafny/spec.dfy` is missing.
-3. For each TLA+ variable and action, add the corresponding Dafny
-   datatype/field/method. Update the mapping table in
-   `dafny/refinement.md`.
-4. State `Inv` in Dafny and add `requires` / `ensures` clauses; do not yet
+2. Run `rd-flow dafny scaffold <name>` if `dafny/spec.dfy` is missing. It
+   derives `model.dfy` and `contract.dfy` from the TLA+ model and writes the
+   operations to implement into `spec.dfy`. If it reports something outside
+   the supported TLA+ subset, rewrite that part of the model and re-run
+   `rd-flow tla check <name>`.
+3. Fill in the bodies in `dafny/spec.dfy`. Never edit `model.dfy` or
+   `contract.dfy`: they are overwritten. If the contract is not what is
+   wanted, change the model.
+4. Note any representation of your own in `dafny/refinement.md`. Do not yet
    discharge the proofs — that is the next phase.
 
 ## Gates and `--force`

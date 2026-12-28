@@ -16,7 +16,8 @@
     "skills",
     "templates",
     "rules",
-    "docs"
+    "docs",
+    "scripts/verify-formal.js"
   ],
   "scripts": {
     "start": "node bin/rd-flow.js",
@@ -28,15 +29,16 @@
     "smoke:all": "npm run smoke && npm run smoke:tools && npm run smoke:build && npm run smoke:validate",
     "test:conformance": "node --test test/conformance/*.test.js",
     "test:all": "npm test && npm run test:conformance && npm run smoke:all",
+    "test:formal": "node --test test/formal/*.test.js",
     "verify:formal": "node scripts/verify-formal.js"
   },
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
+    "bignumber.js": "9.3.1",
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.6.0",
-    "bignumber.js": "9.3.1"
+    "@modelcontextprotocol/client": "2.6.0"
   }
 }

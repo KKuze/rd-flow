@@ -15,7 +15,8 @@ not "AI generates code from prose"; it is **stepwise refinement with
 mechanical verification gates**:
 
 - **TLA+** carries the *abstract* behavioural spec.
-- **Dafny** carries the *concrete*, machine-checkable refinement.
+- **Dafny** carries the implementation of that model, proved against a
+  contract that is translated from it (`src/contract/`, see `contract.md`).
 - Implementation only begins after both have been checked.
 
 ## Layered design

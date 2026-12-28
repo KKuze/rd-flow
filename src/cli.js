@@ -29,7 +29,7 @@ Usage:
                       [--timeout <sec>] [--force]
   rd-flow impl scaffold <name> [--force]
   rd-flow validate <name> [--accept-code | --no-advance] [--json]
-  rd-flow advance <name> <phase> [--force]
+  rd-flow advance <name> <phase> [--force]   (any phase but validate)
   rd-flow gate <name> [<phase>]      (exit 1 if the gate is closed; default phase: implement)
   rd-flow tools install   [--tool tla|dafny|all] [--force]
                           [--tla-version <v>] [--dafny-version <v>]
@@ -52,8 +52,12 @@ Check verdicts: passed|verified|built, failed, error, timeout, skipped.
 Only the first group counts as success: with any other verdict \`tla check\`,
 \`dafny verify\` and \`dafny build\` exit 1, as does \`validate\` when blocked.
 
-validate remembers the mapped code of a closed spec and blocks once it
-changes; --accept-code confirms you re-checked it against the spec.
+\`dafny scaffold\` and \`dafny verify\` derive dafny/model.dfy and
+dafny/contract.dfy from tla/model.tla; what you write is dafny/spec.dfy.
+
+validate is the only command that closes a spec. It remembers the spec and
+its mapped code, and blocks once either changes; --accept-code confirms you
+re-checked that they still belong together.
 `;
 
 export async function run(argv) {
@@ -260,6 +264,11 @@ function ensureName(name, ctx) {
   if (!name) throw new Error(`${ctx}: missing <name>`);
 }
 
+// Flags that are either there or not. `--force false` must not mean "force".
+const SWITCHES = new Set(['force', 'accept-code', 'no-advance', 'json', 'strict', 'skip-checksum']);
+const VALUED = new Set(['agent', 'title', 'summary', 'timeout', 'target', 'tool', 'tla-version', 'dafny-version',
+  'dafny-platform', 'sha256', 'project']);
+
 function parseFlags(args) {
   const out = {};
   for (let i = 0; i < args.length; i++) {
@@ -267,6 +276,12 @@ function parseFlags(args) {
     if (!a.startsWith('--')) continue;
     const key = a.slice(2);
     const next = args[i + 1];
+    if (SWITCHES.has(key)) {
+      if (next !== undefined && !next.startsWith('--')) throw new Error(`--${key} takes no value (got '${next}'); leave the flag out to turn it off`);
+      out[key] = true;
+      continue;
+    }
+    if (!VALUED.has(key)) throw new Error(`unknown option: ${a}`);
     if (next === undefined || next.startsWith('--')) {
       out[key] = true;
     } else {

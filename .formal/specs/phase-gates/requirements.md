@@ -5,7 +5,9 @@
 ## Functional requirements
 
 - F1. Every check run (TLC, `dafny verify`, `dafny build`) records a verdict
-  and a hash of its inputs as they were when the run *started*.
+  and a hash of its inputs as they were when the run *started*. TLC reads
+  the files in `tla/`; `dafny verify` those and the Dafny sources, because
+  its contract is derived from the model; `dafny build` the Dafny sources.
 - F2. A check is fresh iff its verdict is the passing one (`passed` /
   `verified` / `built`) and its recorded hash equals the current inputs.
 - F3. Gates: entering `dafny-refine` / `dafny-prove` requires fresh TLA+;
@@ -18,10 +20,11 @@
   forward) must obey the same gates.
 - F6. `validate` enters the `validate` phase only when its gate is open and
   no attempted build ended unsuccessfully.
+- F7. Nothing else enters the `validate` phase, not even with `--force`.
 
 ## Non-functional requirements
 
-- NF1. Users may edit `model.tla` / `model.cfg` / `spec.dfy` at any time,
+- NF1. Users may edit the files in `tla/` and `dafny/` at any time,
   including while a check on them is running.
 - NF2. Several different checks may run concurrently (separate shells).
 
@@ -34,6 +37,8 @@
   never open a gate.
 - INV3 `EntrySound`. Whenever the spec is in a gated phase, it entered that
   phase with the gate open, or an override for that phase is recorded.
+- INV4 `ClosedOnlyByValidate`. A spec in the `validate` phase got there
+  through its open gate, never by an override.
 
 ## Liveness / progress (candidates for `[]<>` properties)
 
@@ -43,7 +48,7 @@
 
 ## Acceptance criteria
 
-- A1. TLC finds no violation of INV1–INV3 over the bounded model
+- A1. TLC finds no violation of INV1–INV4 over the bounded model
   (2 contents per file, all verdict classes, concurrent runs, forced
   overrides).
 - A2. Any violation TLC finds in the current code is either fixed in the

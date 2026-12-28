@@ -89,6 +89,12 @@ export function resolveTool(projectRoot, name) {
   return fs.existsSync(local) ? local : name;
 }
 
+// tla2tools.jar of the local install; services/contract.js runs its parser.
+export function tlaJar(projectRoot) {
+  const jar = path.join(toolsDir(projectRoot), 'tla', 'tla2tools.jar');
+  return fs.existsSync(jar) ? jar : null;
+}
+
 // ------------------------------------------------------------------ log
 function readLog(projectRoot) {
   const p = logPath(projectRoot);
@@ -181,7 +187,9 @@ async function installTla(projectRoot, { force, version, checksum = {} }) {
       '#!/usr/bin/env bash',
       'set -e',
       'DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
-      'exec java -XX:+UseParallelGC -cp "$DIR/../tla/tla2tools.jar" tlc2.TLC "$@"',
+      // Both TLA+ tools unpack the standard modules into Java's temp directory
+      // and delete them when done, under names that every run shares.
+      'exec java ${RD_FLOW_JAVA_TMP:+"-Djava.io.tmpdir=$RD_FLOW_JAVA_TMP"} -XX:+UseParallelGC -cp "$DIR/../tla/tla2tools.jar" tlc2.TLC "$@"',
       '',
     ].join('\n'));
     fs.chmodSync(tlc, 0o755);

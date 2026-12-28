@@ -8,11 +8,13 @@
 //
 // Run:  node scripts/smoke-validate.js
 
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync, utimesSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { specPaths } from '../src/services/paths.js';
+import { installFakeTools, writeCounterModel } from '../test/helpers/fake-tools.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -33,21 +35,8 @@ function run(args) {
   catch (e) { return { ok: false, status: e.status, out: e.stdout?.toString() || '', err: e.stderr?.toString() || '' }; }
 }
 
-// Fake tools that always succeed — enough for the gates to turn green.
-// They print the lines rd-flow requires before it credits a pass.
-const FAKE_OUTPUT = {
-  tlc: 'echo "Model checking completed. No error has been found."',
-  dafny: 'echo "Dafny program verifier finished with 1 verified, 0 errors"',
-};
-function installFakeTools() {
-  const bin = path.join(project, '.formal', 'tools', 'bin');
-  mkdirSync(bin, { recursive: true });
-  for (const name of ['tlc', 'dafny']) {
-    const wrapper = path.join(bin, name);
-    writeFileSync(wrapper, `#!/usr/bin/env bash\n${FAKE_OUTPUT[name]}\nexit 0\n`);
-    chmodSync(wrapper, 0o755);
-  }
-}
+// Rows that map every operation, so that a case can add what it is about.
+const OPERATIONS = ['Start', 'Step', 'Reset'].map((op) => [`dafny/spec.dfy::${op}`, 'src/ledger.js', 'whole-file reference']);
 
 function writeMapping(rows) {
   const lines = [
@@ -87,6 +76,8 @@ try {
   // --- 2. Scaffolded but unchecked: gates block.
   console.log('# scaffolded, unchecked → gates block');
   run(['tla', 'scaffold', SPEC]);
+  writeCounterModel(specPaths(project, SPEC));
+  installFakeTools(project);
   // Gates are closed (nothing checked yet); force past them to reach validate.
   run(['dafny', 'scaffold', SPEC, '--force']);
   run(['impl', 'scaffold', SPEC, '--force']);
@@ -101,14 +92,13 @@ try {
 
   // --- 4. Green gates, real mapping → passes.
   console.log('# green gates + real mapping → passed');
-  installFakeTools();
   run(['tla', 'check', SPEC]);
   run(['dafny', 'verify', SPEC]);
   mkdirSync(path.join(project, 'src'), { recursive: true });
   writeFileSync(path.join(project, 'src', 'ledger.js'), 'export function step() {\n  return 1;\n}\n');
   writeMapping([
     ['tla/model.tla::Inv', 'src/ledger.js:1', 'invariant realised by step()'],
-    ['dafny/spec.dfy::Step', 'src/ledger.js', 'whole-file reference'],
+    ...OPERATIONS,
   ]);
   const r4 = run(['validate', SPEC]);
   check('validate exits 0', r4.ok);
@@ -124,7 +114,7 @@ try {
   const r5 = run(['validate', SPEC, '--json']);
   const parsed = JSON.parse(r5.out);
   check('json parses', parsed.status === 'passed');
-  check('json carries rows', Array.isArray(parsed.rows) && parsed.rows.length === 2);
+  check('json carries rows', Array.isArray(parsed.rows) && parsed.rows.length === 4);
   check('json carries blockers array', Array.isArray(parsed.blockers) && parsed.blockers.length === 0);
 
   // --- 6. Broken code reference → blocked.
@@ -157,7 +147,7 @@ try {
 
   // --- 10. Editing a checked artefact makes its check stale.
   console.log('# stale check → blocked');
-  writeMapping([['tla/model.tla::Inv', 'src/ledger.js:1', '']]);
+  writeMapping([['tla/model.tla::Inv', 'src/ledger.js:1', ''], ...OPERATIONS]);
   const model = path.join(specDir, 'tla', 'model.tla');
   writeFileSync(model, readFileSync(model, 'utf8') + '\n\\* edited after check\n');
   run(['validate', SPEC]);
@@ -166,6 +156,8 @@ try {
   // --- 10b. Touching mtime without changing content is NOT staleness.
   console.log('# mtime-only change → still fresh');
   run(['tla', 'check', SPEC]);
+  run(['dafny', 'verify', SPEC]);
+  run(['validate', SPEC, '--accept-code']);
   const future = new Date(Date.now() + 60_000);
   utimesSync(model, future, future);
   run(['validate', SPEC, '--no-advance']);

@@ -12,6 +12,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { specPaths } from '../src/services/paths.js';
+import { fakeSany, writeCounterModel } from '../test/helpers/fake-tools.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -88,6 +90,9 @@ try {
   // Bootstrap workspace.
   run(['init']);
   run(['spec', 'new', SPEC, '--title', 'Build smoke', '--summary', 'covers dafny build']);
+  run(['tla', 'scaffold', SPEC]);
+  writeCounterModel(specPaths(project, SPEC));
+  process.env.PATH = fakeSany(project);
   run(['dafny', 'scaffold', SPEC, '--force']);
 
   // --- 1. Missing dafny: build records `skipped` and does not crash.

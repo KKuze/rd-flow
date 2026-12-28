@@ -21,10 +21,12 @@ description: Run Dafny verification on an rd-flow spec and iterate until proofs 
    - `verified` → advance to `dafny-build` (optional) or skip to
      `implement`.
    - `failed` → proof obligations did not discharge. Add lemmas /
-     strengthen `ensures` / split methods. Avoid `assume`/`{:axiom}`
-     unless documented in `refinement.md`. *0 verified* means the spec
-     has no proof obligations yet: write them.
-   - `error` → parse / resolution / type error; fix the program first.
+     strengthen `ensures` / split methods. An error in `contract.dfy` means
+     `spec.dfy` promises less than the TLA+ model demands. `assume`,
+     `{:axiom}` and the like are refused, not a way out. *differs from
+     TLC* is a bug in rd-flow's translation: report it, do not work around it.
+   - `error` → parse / resolution / type error, or the TLA+ check is not
+     passing and fresh; fix that first.
    - `timeout` → split slow methods, add `{:vcs_split_on_every_assert}`,
      or raise `--timeout <sec>`.
    - `skipped` (no tooling) → block and request Dafny install.

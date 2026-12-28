@@ -23,13 +23,13 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
      `rd-flow dafny verify <name>`,
    - *check is stale* — the artefact changed after it was checked
      (input hash mismatch); re-run that check,
-   - *code changed since the spec was closed* — re-read the changed file
-     against each row that cites it. Only if every row still holds, run
+   - *changed / mapped / no longer mapped since the spec was closed* — re-read
+     the changed file against each row it affects, for a changed
+     specification all rows. Only if every row still holds, run
      `rd-flow validate <name> --accept-code` and tell the user what you
      checked. Never use the flag just to clear the blocker.
 4. Re-run `rd-flow validate <name>` until it reports `passed`. It sets
-   `current_phase` to `validate` itself — do not use `rd-flow advance` to
-   force the phase past a blocker.
+   `current_phase` to `validate` itself; `rd-flow advance` cannot.
 5. Optionally append a one-line summary to `.formal/steering/`.
 
 ## Notes

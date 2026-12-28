@@ -1,18 +1,19 @@
 # Refinement notes — {{spec_name}}
 
-A prose companion to `spec.dfy`. The Dafny file shows *what* the refinement
-is; this file says *why* each mapping is correct.
+A prose companion to `spec.dfy`. What the operations must satisfy is derived
+from the TLA+ model (`model.dfy`, `contract.dfy`); this file says how the
+implementation represents things and why that is right.
 
-## Abstract → concrete mapping
+## Representation
 
-| TLA+ variable / action | Dafny construct | Notes |
-| ---------------------- | ---------------- | ----- |
-| (e.g. `state`)         | `datatype State` | Concrete fields enumerated below. |
+| TLA+ variable | Dafny construct | Notes |
+| ------------- | --------------- | ----- |
+| (e.g. `state`) | `State.state`  | as in the model, or your own type and the function that relates them |
 
-## Invariant preservation
+## Choices the model leaves open
 
-For each TLA+ invariant, state which Dafny `ensures` clause discharges it.
+- (where an action allows several next states: which one is taken, and why)
 
-## Open obligations
+## Left outside this spec
 
-- (list `requires`/`ensures` that Dafny cannot yet prove and explain why)
+- (what the model does not cover, and what checks it instead)

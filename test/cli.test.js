@@ -1,5 +1,5 @@
 // CLI behaviour that scripts and CI rely on: exit codes, refusal of agents
-// that are not supported, and detection of mapped code that changed.
+// that are not supported, what closes a spec, and what reopens the question.
 
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,10 +9,10 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { specPaths } from '../src/services/paths.js';
+import { dafnyVerified, fakeDafny, fakeTlc, installFakeTools, writeCounterModel } from './helpers/fake-tools.js';
 
 const BIN = fileURLToPath(new URL('../bin/rd-flow.js', import.meta.url));
-const TLC_PASS = 'echo "Model checking completed. No error has been found."';
-const dafnySays = (n) => `echo "Dafny program verifier finished with ${n} verified, 0 errors"`;
+const OPERATIONS = ['Start', 'Step', 'Reset'];
 
 let root;
 let p;
@@ -21,22 +21,22 @@ function cli(...args) {
   const r = spawnSync(process.execPath, [BIN, ...args], { cwd: root, encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr };
 }
-function fakeTool(tool, body) {
-  const bin = path.join(root, '.formal', 'tools', 'bin');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, tool), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
-}
 const write = (file, text) => fs.writeFileSync(path.join(root, file), text);
 const map = (...code) => fs.writeFileSync(p.implementation.mapping,
-  ['| Spec | Code |', '| --- | --- |', ...code.map((c) => `| \`tla/model.tla\` | \`${c}\` |`), ''].join('\n'));
-const changed = () => JSON.parse(cli('status', 'a').out).checks.validation.changed_code;
+  ['| Spec | Code |', '| --- | --- |', ...code.map((c) => `| \`tla/model.tla\` | \`${c}\` |`),
+    ...OPERATIONS.map((op) => `| \`dafny/spec.dfy::${op}\` | \`${code[0]}\` |`), ''].join('\n'));
+const status = () => JSON.parse(cli('status', 'a').out);
+const changed = () => status().checks.validation.changed_since_closed;
 
-function closeSpec() {
+function start() {
   cli('init');
   cli('spec', 'new', 'a');
   cli('tla', 'scaffold', 'a');
-  fakeTool('tlc', TLC_PASS);
-  fakeTool('dafny', dafnySays(1));
+  writeCounterModel(p);
+  installFakeTools(root);
+}
+function closeSpec() {
+  start();
   assert.equal(cli('tla', 'check', 'a').code, 0);
   cli('dafny', 'scaffold', 'a');
   assert.equal(cli('dafny', 'verify', 'a').code, 0);
@@ -55,22 +55,22 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('checks exit 1 on every verdict but success', () => {
-  cli('init');
-  cli('spec', 'new', 'a');
-  cli('tla', 'scaffold', 'a');
+  start();
   cli('dafny', 'scaffold', 'a', '--force');
+  const tlc = (body) => fakeTlc(root, body);
+  const dafny = (body) => { fakeTlc(root); cli('tla', 'check', 'a'); fakeDafny(root, { verify: body, build: body }); };
   const cases = [
-    ['tlc', 'exit 127', 'skipped', ['tla', 'check', 'a']],
-    ['tlc', 'exit 12', 'failed', ['tla', 'check', 'a']],
-    ['tlc', 'exit 150', 'error', ['tla', 'check', 'a']],
-    ['dafny', 'exit 127', 'skipped', ['dafny', 'verify', 'a']],
-    ['dafny', 'exit 4', 'failed', ['dafny', 'verify', 'a']],
-    ['dafny', dafnySays(0), 'failed', ['dafny', 'verify', 'a']],
-    ['dafny', 'exit 127', 'skipped', ['dafny', 'build', 'a', '--target', 'js', '--force']],
-    ['dafny', 'exit 3', 'failed', ['dafny', 'build', 'a', '--target', 'js', '--force']],
+    [tlc, 'exit 127', 'skipped', ['tla', 'check', 'a']],
+    [tlc, 'exit 12', 'failed', ['tla', 'check', 'a']],
+    [tlc, 'exit 150', 'error', ['tla', 'check', 'a']],
+    [dafny, 'exit 127', 'skipped', ['dafny', 'verify', 'a']],
+    [dafny, 'exit 4', 'failed', ['dafny', 'verify', 'a']],
+    [dafny, dafnyVerified(0), 'failed', ['dafny', 'verify', 'a']],
+    [dafny, 'exit 127', 'skipped', ['dafny', 'build', 'a', '--target', 'js', '--force']],
+    [dafny, 'exit 3', 'failed', ['dafny', 'build', 'a', '--target', 'js', '--force']],
   ];
-  for (const [tool, body, status, args] of cases) {
-    fakeTool(tool, body);
+  for (const [install, body, status, args] of cases) {
+    install(body);
     const r = cli(...args);
     assert.match(r.out, new RegExp(`status: ${status}`), args.join(' '));
     assert.equal(r.code, 1, `${args.join(' ')} → ${status}`);
@@ -98,7 +98,7 @@ test('changed mapped code blocks until it is confirmed', () => {
   for (const args of [[], [], ['--no-advance']]) {
     const r = cli('validate', 'a', ...args);
     assert.equal(r.code, 1);
-    assert.match(r.out, /one\.js changed since the spec was closed \(mapping\.md:3, 4\)/);
+    assert.match(r.out, /one\.js changed since the spec was closed \(mapping\.md:3, 4, 6, 7, 8\)/);
     assert.doesNotMatch(r.out, /two\.js changed/);
   }
   assert.equal(cli('validate', 'a', '--accept-code', '--no-advance').code, 1);
@@ -114,16 +114,75 @@ test('--accept-code does not get past other blockers', () => {
   write('one.js', 'edited\n');
   fs.appendFileSync(p.tla.model, '\\* edited\n');
   assert.equal(cli('validate', 'a', '--accept-code').code, 1);
-  assert.deepEqual(changed(), ['one.js']);
+  assert.deepEqual(changed(), ['one.js', '.formal/specs/a/tla/model.tla']);
 });
 
-test('--no-advance passes without recording code; deleted code is reported', () => {
+test('--no-advance passes without closing the spec; deleted code is reported', () => {
   closeSpec();
-  write('three.js', 'three\n');
-  map('two.js', 'three.js');
-  assert.equal(cli('validate', 'a', '--no-advance').code, 0);
-  write('three.js', 'still being written\n');
   assert.equal(cli('validate', 'a', '--no-advance').code, 0);
   fs.rmSync(path.join(root, 'two.js'));
   assert.match(cli('validate', 'a').out, /'two\.js' does not exist/);
+});
+
+// Each of these would let changed code or a changed spec pass as confirmed.
+for (const [what, change, message] of [
+  ['a mapped file is dropped', () => map('one.js'), /two\.js is no longer mapped/],
+  ['a mapped file is added', () => map('one.js', 'two.js', 'three.js'), /three\.js is mapped now/],
+  ['a mapped file is renamed', () => { fs.renameSync(path.join(root, 'two.js'), path.join(root, 'three.js')); map('one.js', 'three.js'); }, /two\.js is no longer mapped/],
+  ['the requirements change', () => fs.appendFileSync(p.requirements, 'more\n'), /requirements\.md changed/],
+  ['the Dafny code changes', () => { fs.appendFileSync(p.dafny.spec, '// more\n'); cli('dafny', 'verify', 'a'); }, /spec\.dfy changed/],
+  ['the model changes', () => { fs.appendFileSync(p.tla.model, '\\* more\n'); cli('tla', 'check', 'a'); cli('dafny', 'verify', 'a'); }, /model\.tla changed/],
+]) {
+  test(`a closed spec needs confirming again when ${what}`, () => {
+    closeSpec();
+    write('three.js', 'three\n');
+    assert.equal(status().closed, true);
+    change();
+    assert.equal(status().closed, false);
+    const r = cli('validate', 'a');
+    assert.equal(r.code, 1);
+    assert.match(r.out, message);
+    assert.equal(cli('validate', 'a', '--accept-code').code, 0);
+    assert.equal(status().closed, true);
+  });
+}
+
+test('only validate closes a spec; leaving the phase reopens it', () => {
+  closeSpec();
+  assert.equal(cli('advance', 'a', 'implement').code, 0);
+  assert.equal(status().manifest.checks.validation.status, 'pending');
+  const r = cli('advance', 'a', 'validate', '--force');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /only `rd-flow validate a` closes a spec/);
+  write('one.js', 'edited\n');
+  assert.equal(cli('validate', 'a').code, 1);
+});
+
+test('mapping.md cannot stand in for code or leave operations out', () => {
+  closeSpec();
+  for (const [rows, message] of [
+    ['| `dafny/spec.dfy::Step` | `one.js` |', /no row for `dafny\/spec\.dfy::Reset`/],
+    ['| `tla/model.tla` | `/etc/hostname` |', /outside the project/],
+    ['| `tla/model.tla` | `.formal/specs/a/dafny/spec.dfy` |', /part of the specification/],
+    ['| `tla/model.tla::callers` | `one.js` |', /symbol 'callers' not found/], // only in a comment
+  ]) {
+    fs.writeFileSync(p.implementation.mapping, `| Spec | Code |\n| --- | --- |\n${rows}\n`);
+    assert.match(cli('validate', 'a').out, message);
+  }
+});
+
+test('switches take no value, and unknown options are refused', () => {
+  closeSpec();
+  write('one.js', 'edited\n');
+  assert.match(cli('validate', 'a', '--accept-code', 'false').out, /--accept-code takes no value/);
+  assert.match(cli('advance', 'a', 'implement', '--force', 'false').out, /--force takes no value/);
+  assert.match(cli('validate', 'a', '--no-advence').out, /unknown option: --no-advence/);
+  assert.deepEqual(changed(), ['one.js']);
+});
+
+test('forced steps show up in the validation report', () => {
+  start();
+  cli('impl', 'scaffold', 'a', '--force');
+  cli('validate', 'a');
+  assert.match(fs.readFileSync(p.validationReport, 'utf8'), /## Gate overrides[\s\S]*forced into 'implement'/);
 });

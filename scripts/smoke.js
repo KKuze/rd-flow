@@ -8,6 +8,8 @@ import { mkdtempSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { specPaths } from '../src/services/paths.js';
+import { fakeSany, writeCounterModel } from '../test/helpers/fake-tools.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN = path.resolve(__dirname, '..', 'bin', 'rd-flow.js');
@@ -69,12 +71,15 @@ try {
   check('tla check report mentions status', /Status: \*\*(passed|skipped|failed|error|timeout)\*\*/.test(tlaReport));
 
   console.log('# dafny scaffold + verify');
+  // The Dafny files are derived from a model; stand in for its parser.
+  writeCounterModel(specPaths(project, SPEC));
+  process.env.PATH = fakeSany(project);
   // Without a passing TLC run the gate is closed; it must refuse, then
   // accept with --force (the override is recorded).
   const gated = run(['dafny', 'scaffold', SPEC], { allowFail: true });
   check('dafny scaffold refused while TLA+ gate is closed', gated.status !== 0 && /gate for 'dafny-refine'/.test(gated.stderr));
   run(['dafny', 'scaffold', SPEC, '--force']);
-  check('spec.dfy present', existsSync(path.join(specDir, 'dafny', 'spec.dfy')));
+  for (const f of ['spec.dfy', 'model.dfy', 'contract.dfy']) check(`${f} present`, existsSync(path.join(specDir, 'dafny', f)));
   run(['dafny', 'verify', SPEC], { allowFail: true });
   const dafnyReport = readFileSync(path.join(specDir, 'dafny', 'proof-report.md'), 'utf8');
   check('dafny proof report mentions status', /Status: \*\*(verified|skipped|failed|error|timeout)\*\*/.test(dafnyReport));
@@ -98,10 +103,12 @@ try {
   check('manifest has current_phase', typeof parsed.manifest.current_phase === 'string');
 
   console.log('# advance');
-  run(['advance', SPEC, 'validate', '--force']);
+  const closing = run(['advance', SPEC, 'validate', '--force'], { allowFail: true });
+  check('advance cannot close a spec', closing.status !== 0 && /only `rd-flow validate/.test(closing.stderr));
+  run(['advance', SPEC, 'dafny-build', '--force']);
   const status2 = run(['status', SPEC]);
   const parsed2 = JSON.parse(status2.stdout);
-  check('advance updated current_phase', parsed2.manifest.current_phase === 'validate');
+  check('advance updated current_phase', parsed2.manifest.current_phase === 'dafny-build');
   check('overrides recorded', Array.isArray(parsed2.manifest.overrides) && parsed2.manifest.overrides.length === 3);
 
   console.log('# gate');

@@ -91,5 +91,7 @@ jobs:
       - run: npm ci
       - name: Install TLA+ / Dafny (SHA-256 verified; no-op on cache hit)
         run: node bin/rd-flow.js tools install
+      - name: Contract translation and rejection of wrong implementations
+        run: npm run test:formal
       - name: Re-verify committed specs
         run: npm run verify:formal

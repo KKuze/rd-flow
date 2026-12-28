@@ -14,13 +14,31 @@ import path from 'node:path';
 import { specPaths } from './paths.js';
 import { PHASE_ORDER } from '../workflow/phases.js';
 
-// Which files each check consumes.
+// Which files each check consumes: everything the tools could read, not a
+// list of the usual suspects. model.tla may EXTEND modules next to it,
+// spec.dfy may include files next to it, and the Dafny contract is derived
+// from the TLA+ files, so a Dafny result depends on those too.
 function checkInputs(p) {
-  return {
-    tla: [p.tla.model, p.tla.cfg],
-    dafny: [p.dafny.spec],
-    dafny_build: [p.dafny.spec],
-  };
+  const tla = tlaSources(p);
+  const dafny = dafnySources(p);
+  return { tla, dafny: [...tla, ...dafny], dafny_build: dafny };
+}
+
+export function tlaSources(p) {
+  const others = filesUnder(p.tla.dir)
+    .filter((f) => /\.(tla|cfg)$/.test(f) && !/_TTrace_\d+\.tla$/.test(f) && f !== p.tla.model && f !== p.tla.cfg);
+  return [p.tla.model, p.tla.cfg, ...others];
+}
+
+export function dafnySources(p) {
+  const inOut = p.dafny.outDir + path.sep;
+  return [p.dafny.spec, ...filesUnder(p.dafny.dir).filter((f) => f.endsWith('.dfy') && f !== p.dafny.spec && !f.startsWith(inOut))];
+}
+
+// Sorted, so a hash over them does not depend on the file system.
+function filesUnder(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { recursive: true }).sort().map((f) => path.join(dir, f)).filter((f) => fs.statSync(f).isFile());
 }
 
 // Status value that counts as success for each check.
@@ -90,7 +108,12 @@ export function evaluateGate(projectRoot, name, phase, manifest) {
 
 // Throws unless the gate is open or `force` is set. When forced past an
 // unmet gate, the caller must record the override (see recordOverride).
+// `validate` is never entered this way, forced or not: being in it claims
+// that validate.js found nothing left to resolve.
 export function enforceGate(projectRoot, name, phase, manifest, { force = false } = {}) {
+  if (phase === 'validate') {
+    throw new Error(`only \`rd-flow validate ${name}\` closes a spec; it enters this phase itself once nothing is left to resolve`);
+  }
   const gate = evaluateGate(projectRoot, name, phase, manifest);
   if (gate.ok) return { ...gate, overridden: false };
   if (!force) {
@@ -141,16 +164,4 @@ export function recordOverride(manifest, gate) {
   if (!gate.overridden) return;
   if (!Array.isArray(manifest.overrides)) manifest.overrides = [];
   manifest.overrides.push(`${new Date().toISOString()} forced into '${gate.phase}': ${gate.unmet.join('; ')}`);
-}
-
-// Mapped code: the files mapping.md cites, as they were when the spec was
-// closed (checks.validation.code_hashes, `path from project root → hash`).
-export function codeHash(projectRoot, file) {
-  return hashFiles([path.resolve(projectRoot, file)], projectRoot);
-}
-
-// Files that differ from (or no longer exist since) that point.
-export function changedCode(projectRoot, manifest) {
-  const recorded = manifest?.checks?.validation?.code_hashes || {};
-  return Object.keys(recorded).filter((f) => codeHash(projectRoot, f) !== recorded[f]);
 }

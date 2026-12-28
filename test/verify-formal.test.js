@@ -13,25 +13,20 @@ import * as workflow from '../src/services/spec.js';
 import * as tla from '../src/services/tla.js';
 import * as dafny from '../src/services/dafny.js';
 import * as impl from '../src/services/implementation.js';
+import { updateManifest } from '../src/services/status.js';
+import { inputsHash } from '../src/services/integrity.js';
 import { runValidate } from '../src/services/validate.js';
 import { specPaths } from '../src/services/paths.js';
+import { TLC_PASS, fakeTlc, installFakeTools, writeCounterModel } from './helpers/fake-tools.js';
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'verify-formal.js');
 
-const TLC = `#!/usr/bin/env bash
-if grep -q BROKEN model.tla; then
+const TLC = `if grep -q BROKEN model.tla; then
   echo "Error: Invariant Inv is violated."
   echo "State 1: counterexample-detail"
   exit 12
 fi
-echo "Model checking completed. No error has been found."
-`;
-const DAFNY = `#!/usr/bin/env bash
-if [ "$1" = build ]; then
-  for arg in "$@"; do case "$arg" in --output:*) echo "compiled" > "\${arg#--output:}.js" ;; esac; done
-fi
-echo "Dafny program verifier finished with 1 verified, 0 errors"
-`;
+${TLC_PASS}`;
 
 let root;
 let log;
@@ -39,6 +34,7 @@ let log;
 function addSpec(name) {
   workflow.createSpec(root, name);
   tla.scaffold(root, name);
+  writeCounterModel(specPaths(root, name));
   assert.equal(tla.runCheck(root, name).status, 'passed');
   dafny.scaffold(root, name);
   assert.equal(dafny.runVerify(root, name).status, 'verified');
@@ -56,10 +52,8 @@ beforeEach(() => {
   log = console.log;
   console.log = () => {};
   install(root);
-  const bin = path.join(root, '.formal', 'tools', 'bin');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, 'tlc'), TLC, { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'dafny'), DAFNY, { mode: 0o755 });
+  installFakeTools(root);
+  fakeTlc(root, TLC);
 });
 
 afterEach(() => {
@@ -81,6 +75,7 @@ test('model edited after its recorded check fails even though TLC still passes',
   assert.equal(r.code, 1);
   assert.match(r.out, /FAIL recorded tla result is current/);
   assert.match(r.out, /ok {3}tla check/);
+  assert.match(r.out, /FAIL recorded dafny result is current/);
 });
 
 test('deleted spec files behind a recorded pass fail', () => {
@@ -89,6 +84,15 @@ test('deleted spec files behind a recorded pass fail', () => {
   const r = verify();
   assert.equal(r.code, 1);
   assert.match(r.out, /FAIL recorded tla result is current/);
+});
+
+test('a generated file edited by hand fails even if its hash was recorded', () => {
+  const p = addSpec('a');
+  fs.appendFileSync(p.dafny.contract, '// by hand\n');
+  updateManifest(root, 'a', (m) => { m.checks.dafny.inputs_hash = inputsHash(root, 'a', 'dafny'); });
+  const r = verify();
+  assert.equal(r.code, 1);
+  assert.match(r.out, /FAIL committed contract matches the model — dafny\/contract\.dfy differ/);
 });
 
 test('a failing check shows the tool output and later specs still run', () => {
@@ -119,11 +123,15 @@ test('mapped code edited after the spec was closed fails', () => {
   const p = addSpec('a');
   impl.scaffold(root, 'a');
   fs.writeFileSync(path.join(root, 'impl.js'), 'one\n');
-  fs.writeFileSync(p.implementation.mapping, '| Spec | Code |\n| --- | --- |\n| `dafny/spec.dfy` | `impl.js:1` |\n');
+  fs.writeFileSync(p.implementation.mapping, `| Spec | Code |\n| --- | --- |\n${['Start', 'Step', 'Reset'].map((op) => `| \`dafny/spec.dfy::${op}\` | \`impl.js:1\` |\n`).join('')}`);
   assert.equal(runValidate(root, 'a').status, 'passed');
   assert.equal(verify().code, 0);
   fs.writeFileSync(path.join(root, 'impl.js'), 'two\n');
   const r = verify();
   assert.equal(r.code, 1);
   assert.match(r.out, /FAIL validate — .*impl\.js changed since the spec was closed/);
+
+  // Stepping back must not make that go away unnoticed.
+  updateManifest(root, 'a', (m) => { m.current_phase = 'implement'; });
+  assert.match(verify().out, /ok {3}validate — not claimed: the spec was closed before/);
 });

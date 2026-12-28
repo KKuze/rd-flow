@@ -5,8 +5,9 @@
 //      a hand-rolled YAML emitter. Checks may lack exit_code / duration_ms /
 //      inputs_hash; `overrides` and the `validation` check may be absent.
 //   2  adds `schema_version`, guarantees every check entry and `overrides`.
-//      `checks.validation.code_hashes` is optional (absent until a spec is
-//      closed by an rd-flow that records it).
+//      `checks.validation.code_hashes` and `.spec_hashes` are optional
+//      (absent until a spec is closed by an rd-flow that records them), as
+//      is `checks.tla.distinct_states`.
 //
 // Reads migrate in memory; the migrated form is persisted on the next write.
 // A manifest from a *newer* rd-flow is refused rather than silently
@@ -131,11 +132,12 @@ export function validateManifest(m) {
       if (c.inputs_hash !== undefined && c.inputs_hash !== null && !(isStr(c.inputs_hash) && HASH_RE.test(c.inputs_hash))) {
         p.push(`${at}.inputs_hash must be 'sha256:<64 hex>'`);
       }
-      if (c.code_hashes !== undefined
-        && !(isPlainObject(c.code_hashes) && Object.values(c.code_hashes).every((h) => isStr(h) && HASH_RE.test(h)))) {
-        p.push(`${at}.code_hashes must map file paths to 'sha256:<64 hex>'`);
+      for (const n of ['code_hashes', 'spec_hashes']) {
+        if (c[n] !== undefined && !(isPlainObject(c[n]) && Object.values(c[n]).every((h) => isStr(h) && HASH_RE.test(h)))) {
+          p.push(`${at}.${n} must map file paths to 'sha256:<64 hex>'`);
+        }
       }
-      for (const n of ['exit_code', 'duration_ms']) {
+      for (const n of ['exit_code', 'duration_ms', 'distinct_states']) {
         if (c[n] !== undefined && c[n] !== null && !Number.isInteger(c[n])) p.push(`${at}.${n} must be an integer or null`);
       }
     }

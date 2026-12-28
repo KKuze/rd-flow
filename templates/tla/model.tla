@@ -13,6 +13,10 @@
   - Keep state variables to a minimum.
   - Distinguish `Init`, `Next`, and `Spec` clearly.
   - Add fairness conditions only when required for a liveness property.
+  - The Dafny contract is translated from this module: each named action
+    becomes an operation, and what `\E` binds around it (`\E u \in Users :
+    Send(u)`) its parameters. See rules/tla-modeling.md for what the
+    translation supports.
 *)
 
 EXTENDS Naturals, Sequences, TLC

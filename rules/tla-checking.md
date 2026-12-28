@@ -15,6 +15,10 @@ Rules:
 4. Bound the state space deliberately. A passing check at `MaxN = 2` is a
    weaker statement than `MaxN = 5`; document the bound used.
 
+5. A run that checked nothing is `failed`: no reachable state, or no
+   INVARIANT / PROPERTY in `model.cfg`. A CONSTRAINT also hides states from
+   the check; document it like any other bound.
+
 Exit condition: report shows `status: passed`, every property listed in
 `properties.md` is referenced in the run output, and the bound is
 documented.

@@ -17,22 +17,28 @@ Rules:
    trusting a stale green.
 3. A `skipped` check (tool not installed) is *not* a pass. Install the
    tool and re-run.
-4. Mapped code that changed after the spec was closed is a blocker. Re-read
-   the changed file against every row that cites it (fixing line numbers
+4. Code or specification that changed after the spec was closed is a blocker.
+   Re-read the changed file against every row it affects (fixing line numbers
    that moved) before confirming with `rd-flow validate <name>
    --accept-code`. If the code no longer matches the spec, fix the code or
    take the spec back through its phases instead.
 5. Capture any remaining gaps as `blockers` on the manifest rather than
-   silently closing the spec. Never force the phase forward with
-   `rd-flow advance` to get past a blocker — fix the blocker.
+   silently closing the spec. Fix the blocker; `rd-flow advance`
+   cannot close a spec.
 
 Mapping row conventions the validator relies on:
 
 - Left column: `<path-inside-spec-dir>::<symbol>`, e.g.
   `tla/model.tla::Inv` or `dafny/spec.dfy::Step`. The `::<symbol>` part is
-  optional; when present it must occur in the file.
+  optional; when present it must occur in the file, outside comments. Every
+  operation of the contract needs a row.
 - Right column: `<path-from-project-root>[:<line>]`, e.g.
-  `src/ledger.js:42`. Template placeholders like `(file:lineno)` block.
+  `src/ledger.js:42`. It has to be code of the project, not
+  part of the specification. Template placeholders like `(file:lineno)` block.
+
+Before closing, check by eye what the command cannot: that each row is true,
+that code the cited files rely on is mapped too, and that every requirement
+is covered.
 
 Exit condition: `manifest.yaml.current_phase` advances to `validate` with
 empty blockers, and a one-line summary is appended to

@@ -6,21 +6,27 @@ in the spec file, and the code location must exist (line within the file).
 | Spec artefact | Code location | Notes |
 | ------------- | ------------- | ----- |
 | `tla/model.tla::Inv` | `test/phase-gates.test.js` | INV3 asserted after each replayed counter-example |
-| `tla/model.tla::AutoAdvanceOwnFresh` | `src/services/integrity.js:115` | D1 |
-| `tla/model.tla::AutoAdvanceNeverRegresses` | `src/services/integrity.js:115` | D2 |
-| `dafny/spec.dfy::InterpretTlc` | `src/services/tla.js:121` | conformance: all kinds × exit codes × completion |
-| `dafny/spec.dfy::InterpretDafnyVerify` | `src/services/dafny.js:167` | conformance |
-| `dafny/spec.dfy::InterpretDafnyBuild` | `src/services/dafny.js:194` | conformance |
-| `dafny/spec.dfy::Passing` | `src/services/integrity.js:27` | `PASSING` |
-| `dafny/spec.dfy::Gate` | `src/services/integrity.js:34` | `GATES` |
-| `dafny/spec.dfy::Fresh` | `src/services/integrity.js:61` | `freshness` (passing && !stale) |
-| `dafny/spec.dfy::GateOpen` | `src/services/integrity.js:79` | `evaluateGate`, conformance on real files |
-| `dafny/spec.dfy::Enter` | `src/services/integrity.js:93` | `enforceGate` + `recordOverride` |
-| `dafny/spec.dfy::StartBuild` | `src/services/dafny.js:110` | `runBuild` gate at start |
-| `dafny/spec.dfy::AutoAdvance` | `src/services/integrity.js:115` | conformance incl. D1, D2, C1 |
-| `dafny/spec.dfy::Finish` | `src/services/tla.js:52` | `runCheck`: hash before run, verdict, autoAdvance |
-| `dafny/spec.dfy::Finish` | `src/services/dafny.js:68` | `runVerify` |
-| `dafny/spec.dfy::ValidateSpec` | `src/services/validate.js:101` | `checkGates` |
-| `dafny/spec.dfy::Rank` | `src/workflow/phases.js:5` | `PHASE_ORDER` |
-| `dafny/spec.dfy::Edit` | `src/services/integrity.js:53` | `inputsHash` content-addresses inputs |
+| `tla/model.tla::AutoAdvanceOwnFresh` | `src/services/integrity.js:138` | D1 |
+| `tla/model.tla::AutoAdvanceNeverRegresses` | `src/services/integrity.js:138` | D2 |
+| `dafny/spec.dfy::Start` | `src/services/manifest.js:31` | `initialManifest`: every check pending, nothing hashed |
+| `dafny/spec.dfy::Edit` | `src/services/integrity.js:71` | `inputsHash` content-addresses inputs |
+| `dafny/spec.dfy::StartCheck` | `src/services/tla.js:55` | `runCheck`: hash before the run |
+| `dafny/spec.dfy::StartCheck` | `src/services/dafny.js:122` | `verifyAgainstModel`: hash before the run |
+| `dafny/spec.dfy::StartBuild` | `src/services/dafny.js:167` | `runBuild` gate at start |
+| `dafny/spec.dfy::FinishCheck` | `src/services/tla.js:55` | `runCheck`: verdict recorded, then `autoAdvance` |
+| `dafny/spec.dfy::FinishCheck` | `src/services/dafny.js:80` | `runVerify`, and `runBuild` below |
+| `dafny/spec.dfy::Enter` | `src/services/workflow.js` | `advance` |
+| `dafny/spec.dfy::Enter` | `src/services/implementation.js` | `scaffold`; also in tla.js and dafny.js |
+| `dafny/spec.dfy::Validate` | `src/services/validate.js:25` | `runValidate`; gate part in `checkGates` |
+| `dafny/gates.dfy::InterpretTlc` | `src/services/tla.js:129` | conformance: all kinds × exit codes × completion × tally × properties |
+| `dafny/gates.dfy::InterpretDafnyVerify` | `src/services/dafny.js:224` | conformance |
+| `dafny/gates.dfy::InterpretDafnyBuild` | `src/services/dafny.js:251` | conformance |
+| `dafny/gates.dfy::Passing` | `src/services/integrity.js:45` | `PASSING` |
+| `dafny/gates.dfy::CurrentInput` | `src/services/integrity.js:21` | `checkInputs`, conformance on real files |
+| `dafny/gates.dfy::Gate` | `src/services/integrity.js:52` | `GATES` |
+| `dafny/gates.dfy::Fresh` | `src/services/integrity.js:79` | `freshness` (passing && !stale) |
+| `dafny/gates.dfy::GateOpen` | `src/services/integrity.js:97` | `evaluateGate`, conformance on real files |
+| `dafny/gates.dfy::Enter` | `src/services/integrity.js:113` | `enforceGate` + `recordOverride` |
+| `dafny/gates.dfy::AutoAdvance` | `src/services/integrity.js:138` | conformance incl. D1, D2, C1 |
+| `dafny/gates.dfy::Rank` | `src/workflow/phases.js:5` | `PHASE_ORDER` |
 | `requirements.md::Q1` | `src/utils/lock.js:20` | atomic manifest updates the model assumes |

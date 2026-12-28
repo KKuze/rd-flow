@@ -1,6 +1,6 @@
 // Conformance: the hand-written JavaScript vs the *verified* Dafny spec.
 //
-// .formal/specs/phase-gates/dafny/spec.dfy is proven with `dafny verify`
+// .formal/specs/phase-gates/dafny/gates.dfy is proven with `dafny verify`
 // and compiled with `rd-flow dafny build phase-gates --target js`. This test
 // loads that compiled output and checks that rd-flow's real implementation
 // computes the same answer for every input in a finite but complete space:
@@ -9,6 +9,7 @@
 //       ≡ InterpretTlc / InterpretDafnyVerify / InterpretDafnyBuild
 //   evaluateGate(...).ok      ≡ GateOpen
 //   enforceGate(..., force)   ≡ Enter            (refused / overridden)
+//   inputsHash(...)           ≡ CurrentInput     (which edits it notices)
 //   autoAdvance(..., check)   ≡ AutoAdvance
 //
 // Together with the Dafny proofs this ties the proven properties (INV1–3,
@@ -37,12 +38,15 @@ const SPEC_JS = path.join(REPO, '.formal/specs/phase-gates/dafny/out/js/spec.js'
 
 function loadSpec() {
   const ctx = vm.createContext({ require: createRequire(SPEC_JS), console });
-  vm.runInContext(`${fs.readFileSync(SPEC_JS, 'utf8')}\n;globalThis.__PG = PhaseGates; globalThis.__D = _dafny;`, ctx);
+  vm.runInContext(`${fs.readFileSync(SPEC_JS, 'utf8')}\n;globalThis.__PG = Gates; globalThis.__D = _dafny;`, ctx);
   return { PG: ctx.__PG, D: ctx.__D, BigNumber: createRequire(SPEC_JS)('bignumber.js') };
 }
 const { PG, D, BigNumber } = loadSpec();
 const F = PG.__default;
 const int = (n) => new BigNumber(n);
+const str = (s) => D.Seq.UnicodeFromString(s);
+const some = (v) => PG.Option.create_Some(v);
+const none = () => PG.Option.create_None();
 
 // JS name <-> Dafny constructor
 const STATUSES = ['pending', 'passed', 'verified', 'built', 'failed', 'error', 'timeout', 'skipped'];
@@ -78,15 +82,21 @@ test('interpretTlc ≡ InterpretTlc', () => {
   for (const kind of Object.keys(KINDS)) {
     for (const code of EXIT_CODES) {
       for (const completed of [false, true]) {
-        const out = completed ? 'Model checking completed. No error has been found.\n' : 'Error: Invariant Inv is violated.\n';
-        const js = interpretTlc(run(kind, code, out)).status;
-        const dfy = jsStatus(F.InterpretTlc(PG.TlcRun.create_TlcRun(dKind(kind), int(code), completed)));
-        assert.equal(js, dfy, `kind=${kind} exit=${code} completed=${completed}`);
-        n++;
+        for (const tally of [null, [0, 0], [5, 0], [5, 1], [0, 1]]) {
+          for (const properties of [0, 1, 2]) {
+            const out = (completed ? 'Model checking completed. No error has been found.\n' : 'Error: Invariant Inv is violated.\n')
+              + (tally ? `9 states generated, ${tally[0]} distinct states found, ${tally[1]} states left on queue.\n` : '');
+            const js = interpretTlc(run(kind, code, out), properties).status;
+            const dfy = jsStatus(F.InterpretTlc(PG.TlcRun.create_TlcRun(dKind(kind), int(code), completed,
+              tally ? some(PG.Tally.create_Tally(...tally.map(int))) : none(), int(properties))));
+            assert.equal(js, dfy, `kind=${kind} exit=${code} completed=${completed} tally=${tally} properties=${properties}`);
+            n++;
+          }
+        }
       }
     }
   }
-  assert.equal(n, 4 * EXIT_CODES.length * 2);
+  assert.equal(n, 4 * EXIT_CODES.length * 2 * 5 * 3);
 });
 
 test('interpretDafnyVerify ≡ InterpretDafnyVerify', () => {
@@ -124,7 +134,13 @@ const CONTENT = {
   tla: ['---- MODULE model ----\n\\* A\n====\n', '---- MODULE model ----\n\\* B\n====\n'],
   dfy: ['module M { } // A\n', 'module M { } // B\n'],
 };
-let H; // H.tla[i] / H.dfy[i]: real inputs_hash of content i
+// H[check][i]: the real inputs_hash after a run on content i % 2 of the TLA+
+// files and content i >> 1 of the Dafny files.
+let H;
+const WORLDS = [0, 1, 2, 3];
+const dfyHash = (check, i) => F.CurrentInput(dState(i & 1, i >> 1), dCheck(check));
+const dState = (t, d, recs = [], phase = 'discovery') => PG.State.create_State(str(`t${t}`), str(`d${d}`),
+  ...[0, 1, 2].map((i) => recs[i] ?? PG.CheckRecord.create_CheckRecord(dStatus('pending'), none())), dPhase(phase), D.Seq.of());
 
 function writeInputs(t, d) {
   const p = specPaths(root, NAME);
@@ -146,23 +162,34 @@ before(() => {
   fs.mkdirSync(p.tla.dir, { recursive: true });
   fs.mkdirSync(p.dafny.dir, { recursive: true });
   fs.writeFileSync(p.tla.cfg, 'SPECIFICATION Spec\n');
-  H = { tla: [], dfy: [] };
-  for (const i of [0, 1]) {
-    writeInputs(i, i);
-    H.tla.push(inputsHash(root, NAME, 'tla'));
-    H.dfy.push(inputsHash(root, NAME, 'dafny'));
+  H = { tla: [], dafny: [], dafny_build: [] };
+  for (const i of WORLDS) {
+    writeInputs(i & 1, i >> 1);
+    for (const check of Object.keys(H)) H[check].push(inputsHash(root, NAME, check));
   }
 });
 
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-// Record space for one check: status x {no hash, hash of A, hash of B}.
+test('inputsHash ≡ CurrentInput: equal for the same contents only', () => {
+  for (const check of Object.keys(H)) {
+    for (const a of WORLDS) {
+      for (const b of WORLDS) {
+        assert.equal(H[check][a] === H[check][b], D.areEqual(dfyHash(check, a), dfyHash(check, b)), `${check} ${a} ${b}`);
+      }
+    }
+  }
+});
+
+// Record space for one check: status x {no hash, the hash of each content
+// that check can tell apart}.
 // Statuses: one per equivalence class the gate logic can distinguish —
 // never-ran (pending), this check's passing verdict, another check's passing
 // verdict, and two non-passing verdicts. (Interpreter tests above cover all 8.)
 const GATE_STATUSES = ['pending', 'passed', 'verified', 'built', 'failed', 'skipped'];
-function* records(statuses) {
-  for (const status of statuses) for (const h of [null, 0, 1]) yield { status, h };
+const DISTINCT = { tla: [0, 1], dafny: [0, 1, 2, 3], dafny_build: [0, 2] };
+function* records(check, statuses) {
+  for (const status of statuses) for (const h of [null, ...DISTINCT[check]]) yield { status, h };
 }
 
 // Enumerate (inputs, tla record, dafny record, build record) and hand each
@@ -172,9 +199,9 @@ function forEachWorld(fn) {
   for (const t of [0, 1]) {
     for (const d of [0, 1]) {
       writeInputs(t, d);
-      for (const tr of records(GATE_STATUSES)) {
-        for (const dr of records(GATE_STATUSES)) {
-          for (const br of records(['pending', 'built', 'failed'])) {
+      for (const tr of records('tla', GATE_STATUSES)) {
+        for (const dr of records('dafny', GATE_STATUSES)) {
+          for (const br of records('dafny_build', ['pending', 'built', 'failed'])) {
             const jsRec = (r, hashes, extra = {}) => ({
               status: r.status, last_run: null, summary: '', inputs_hash: r.h === null ? null : hashes[r.h], ...extra,
             });
@@ -183,15 +210,13 @@ function forEachWorld(fn) {
               current_phase: 'discovery',
               checks: {
                 tla: jsRec(tr, H.tla),
-                dafny: jsRec(dr, H.dfy),
-                dafny_build: jsRec(br, H.dfy, { target: 'js' }),
+                dafny: jsRec(dr, H.dafny),
+                dafny_build: jsRec(br, H.dafny_build, { target: 'js' }),
               },
               overrides: [],
             };
-            const dRec = (r) => PG.CheckRecord.create_CheckRecord(dStatus(r.status),
-              r.h === null ? PG.Option.create_None() : PG.Option.create_Some(int(r.h)));
-            const state = PG.State.create_State(int(t), int(d), dRec(tr), dRec(dr), dRec(br),
-              dPhase('discovery'), D.Seq.of());
+            const dRec = (check, r) => PG.CheckRecord.create_CheckRecord(dStatus(r.status), r.h === null ? none() : some(dfyHash(check, r.h)));
+            const state = dState(t, d, [dRec('tla', tr), dRec('dafny', dr), dRec('dafny_build', br)]);
             fn(manifest, state, `in=(${t},${d}) tla=${JSON.stringify(tr)} dafny=${JSON.stringify(dr)} build=${JSON.stringify(br)}`);
             worlds++;
           }
@@ -210,7 +235,7 @@ test('evaluateGate ≡ GateOpen, for every phase', () => {
       cases++;
     }
   });
-  assert.equal(worlds, 4 * 18 * 18 * 9);
+  assert.equal(worlds, 4 * 18 * 30 * 9);
   assert.equal(cases, worlds * PHASES.length);
 });
 

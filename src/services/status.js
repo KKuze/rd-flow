@@ -15,7 +15,8 @@ import { specPaths } from './paths.js';
 import { ensureDir, writeFileSafe } from '../utils/fs.js';
 import { withFileLock, writeFileAtomic } from '../utils/lock.js';
 import { PHASE_ORDER } from '../workflow/phases.js';
-import { changedCode, freshness } from './integrity.js';
+import { freshness } from './integrity.js';
+import { changedSinceClosed } from './mapping.js';
 import { initialManifest, parseManifest, serializeManifest, validateManifest } from './manifest.js';
 
 export const PHASES = PHASE_ORDER;
@@ -48,7 +49,14 @@ export function updateManifest(projectRoot, name, mutator) {
   if (!fs.existsSync(p.manifestYaml)) throw new Error(`spec '${name}' has no manifest.yaml`);
   return withFileLock(`${p.manifestYaml}.lock`, () => {
     const current = readManifest(projectRoot, name);
+    const before = current.current_phase;
     mutator(current);
+    if (before === 'validate' && current.current_phase !== 'validate') {
+      // Reopened: `passed` describes a closed spec only. The recorded hashes
+      // stay, so what changes until it is closed again still needs confirming.
+      current.artifacts.validation = 'pending';
+      current.checks.validation = { ...current.checks.validation, status: 'pending', summary: 'reopened: not validated since' };
+    }
     return writeManifest(projectRoot, name, current);
   });
 }
@@ -81,8 +89,8 @@ function renderStatusMd(projectRoot, name, m) {
   if (m.checks?.validation) {
     lines.push(`- Validation: ${m.checks.validation.status}` + (m.checks.validation.last_run ? ` (last: ${m.checks.validation.last_run})` : ''));
     if (m.checks.validation.summary) lines.push(`  - ${m.checks.validation.summary}`);
-    const changed = changedCode(projectRoot, m);
-    if (changed.length) lines.push(`  - **Mapped code changed since the spec was closed**: ${changed.join(', ')}`);
+    const changed = changedSinceClosed(projectRoot, name, m);
+    if (changed.length) lines.push(`  - **Changed since the spec was closed**: ${changed.map((c) => c.file).join(', ')}`);
   }
   lines.push('');
   lines.push('## Blockers');

@@ -1,0 +1,27 @@
+strict digraph DiskGraph {
+nodesep=0.35;
+subgraph cluster_graph {
+color="white";
+1274771296491690189 [label="/\\ last = a\n/\\ n = 0",style = filled]
+-8595537415929416385 [label="/\\ last = b\n/\\ n = 0",style = filled]
+3995336061547529725 [label="/\\ last = a\n/\\ n = 1",style = filled]
+-5876026511044401137 [label="/\\ last = b\n/\\ n = 1",style = filled]
+6644427047503553197 [label="/\\ last = a\n/\\ n = 2",style = filled]
+-4236797849376878753 [label="/\\ last = b\n/\\ n = 2",style = filled]
+1274771296491690189 -> 3995336061547529725 [label="Step",color="black",fontcolor="black"];
+1274771296491690189 -> -5876026511044401137 [label="Step",color="black",fontcolor="black"];
+-8595537415929416385 -> 3995336061547529725 [label="Step",color="black",fontcolor="black"];
+-8595537415929416385 -> -5876026511044401137 [label="Step",color="black",fontcolor="black"];
+3995336061547529725 -> 6644427047503553197 [label="Step",color="black",fontcolor="black"];
+3995336061547529725 -> -4236797849376878753 [label="Step",color="black",fontcolor="black"];
+3995336061547529725 -> 1274771296491690189 [label="Reset",color="black",fontcolor="black"];
+-5876026511044401137 -> 6644427047503553197 [label="Step",color="black",fontcolor="black"];
+-5876026511044401137 -> -4236797849376878753 [label="Step",color="black",fontcolor="black"];
+-5876026511044401137 -> -8595537415929416385 [label="Reset",color="black",fontcolor="black"];
+6644427047503553197 -> 1274771296491690189 [label="Reset",color="black",fontcolor="black"];
+6644427047503553197 -> 3995336061547529725 [label="Reset",color="black",fontcolor="black"];
+-4236797849376878753 -> -8595537415929416385 [label="Reset",color="black",fontcolor="black"];
+-4236797849376878753 -> -5876026511044401137 [label="Reset",color="black",fontcolor="black"];
+{rank = same; 1274771296491690189;-4236797849376878753;-5876026511044401137;6644427047503553197;-8595537415929416385;3995336061547529725;}
+}
+}

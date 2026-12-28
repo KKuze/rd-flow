@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import { projectPaths } from './paths.js';
 import { listSpecs, createSpec, specExists } from './spec.js';
 import { readManifest, updateManifest, PHASES } from './status.js';
-import { changedCode, enforceGate, evaluateGate, freshness, recordOverride } from './integrity.js';
+import { enforceGate, evaluateGate, freshness, recordOverride } from './integrity.js';
+import { changedSinceClosed } from './mapping.js';
 
 export function init(projectRoot) {
   const p = projectPaths(projectRoot);
@@ -26,11 +27,17 @@ export function status(projectRoot, name) {
 function specStatus(projectRoot, name) {
   if (!specExists(projectRoot, name)) throw new Error(`spec '${name}' not found`);
   const manifest = readManifest(projectRoot, name);
-  const checks = manifest && {
-    ...freshness(projectRoot, name, manifest),
-    validation: { status: manifest.checks.validation.status, changed_code: changedCode(projectRoot, manifest) },
+  if (!manifest) return { spec: name, manifest, checks: null, closed: false };
+  const changed = changedSinceClosed(projectRoot, name, manifest).map((c) => c.file);
+  const { status: validation } = manifest.checks.validation;
+  return {
+    spec: name,
+    manifest,
+    checks: { ...freshness(projectRoot, name, manifest), validation: { status: validation, changed_since_closed: changed } },
+    // `current_phase: validate` alone says it was closed once.
+    closed: manifest.current_phase === 'validate' && validation === 'passed' && !changed.length
+      && evaluateGate(projectRoot, name, 'validate', manifest).ok,
   };
-  return { spec: name, manifest, checks };
 }
 
 function withoutSpec({ spec, ...rest }) {

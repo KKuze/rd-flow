@@ -1,24 +1,32 @@
 // Dafny scaffolding + verify + build runner.
 // Mirror of services/tla.js so the phases stay structurally aligned.
 //
+// `dafny verify` runs on contract.dfy, which is generated from the TLA+ model
+// (contract.js) and calls the author's spec.dfy: what has to be proved does
+// not depend on what spec.dfy says about itself.
+//
 // Verify verdicts:
-//   verified — exit 0 and "Dafny program verifier finished with N verified, 0 errors", N > 0
-//   failed   — verification errors (exit 4), or nothing to verify (N = 0)
-//   error    — CLI / parse / resolution / compile errors, or unexpected output
+//   verified — exit 0 and "Dafny program verifier finished with N verified, 0 errors", N > 0,
+//              and the generated contract agrees with TLC
+//   failed   — verification errors (exit 4), nothing to verify (N = 0), a
+//              construct that bypasses proof, or a contract that differs from TLC
+//   error    — CLI / parse / resolution / compile errors, unexpected output,
+//              or a model no contract can be derived from
 //   timeout  — exceeded the configured timeout
 //   skipped  — dafny not installed (phase incomplete)
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { specPaths } from './paths.js';
 import { writeRendered } from './templates.js';
 import { ensureDir, exists, writeFileSafe } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
 import { resolveTool } from './tools.js';
-import { toModuleName } from '../utils/names.js';
 import { redactPaths, runProcess } from './runner.js';
 import { timeoutMs } from './config.js';
-import { autoAdvance, enforceGate, inputsHash, recordOverride } from './integrity.js';
+import { autoAdvance, enforceGate, freshness, inputsHash, recordOverride } from './integrity.js';
+import { authorProblems, compareContract, deriveContract, implementationModule, writeContract } from './contract.js';
 
 // Targets accepted by `dafny build -t:<target>`. Kept explicit so the CLI
 // can fail fast on typos before spawning dafny.
@@ -50,9 +58,13 @@ function requireManifest(projectRoot, name) {
 export function scaffold(projectRoot, name, { force = false } = {}) {
   const gate = enforceGate(projectRoot, name, 'dafny-refine', requireManifest(projectRoot, name), { force });
   const p = specPaths(projectRoot, name);
+  // Before anything is written: a model without a contract has no skeleton.
+  const derived = deriveContract(projectRoot, p, { timeoutMs: timeoutMs(projectRoot, 'dafny_verify') });
+  if (derived.status) throw new Error(`dafny scaffold: ${derived.summary}`);
   ensureDir(p.dafny.dir);
-  const vars = { spec_name: name, module_name: toModuleName(name) };
-  writeRendered(p.dafny.spec, 'dafny/spec.dfy', vars);
+  const vars = { spec_name: name };
+  writeContract(p, name, derived.translation);
+  writeFileSafe(p.dafny.spec, derived.translation.skeleton(implementationModule(name)));
   writeRendered(p.dafny.refinement, 'dafny/refinement.md', vars);
   writeRendered(p.dafny.report, 'dafny/proof-report.md', { ...vars, last_run: '(never)', status: 'pending', output: '(not yet executed)' });
 
@@ -60,7 +72,7 @@ export function scaffold(projectRoot, name, { force = false } = {}) {
     recordOverride(m, gate);
     m.artifacts.dafny_spec = 'draft';
     m.current_phase = 'dafny-refine';
-    m.next_action = `Refine Dafny spec, then run \`rd-flow dafny verify ${name}\`.`;
+    m.next_action = `Fill in the method bodies in dafny/spec.dfy, then run \`rd-flow dafny verify ${name}\`.`;
   });
   return { ...p.dafny, gate };
 }
@@ -71,10 +83,7 @@ export function runVerify(projectRoot, name, { timeout } = {}) {
     throw new Error(`Dafny spec not scaffolded — run \`rd-flow dafny scaffold ${name}\``);
   }
 
-  const hash = inputsHash(projectRoot, name, 'dafny');
-  const dafny = resolveTool(projectRoot, 'dafny');
-  const run = runProcess(dafny, ['verify', p.dafny.spec], { timeoutMs: timeoutMs(projectRoot, 'dafny_verify', timeout) });
-  const verdict = interpretDafnyVerify(run);
+  const { verdict, run, hash } = verifyAgainstModel(projectRoot, name, p, requireManifest(projectRoot, name), timeoutMs(projectRoot, 'dafny_verify', timeout));
   const stamp = new Date().toISOString();
 
   writeFileSafe(
@@ -105,6 +114,54 @@ export function runVerify(projectRoot, name, { timeout } = {}) {
     }
   });
   return { ...verdict, report: p.dafny.report };
+}
+
+const NOT_RUN = { kind: 'exited', exitCode: null, stdout: '', stderr: '', durationMs: 0 };
+
+// → { verdict, run, hash }; the first step that does not succeed decides.
+function verifyAgainstModel(projectRoot, name, p, manifest, limit) {
+  const deadline = Date.now() + limit;
+  const started = Date.now();
+  // spawnSync takes 0 as "no limit".
+  const timeLeft = () => Math.max(1, deadline - Date.now());
+  const result = (verdict, run = NOT_RUN) => ({
+    verdict, run: { ...run, durationMs: Date.now() - started }, hash: inputs ?? inputsHash(projectRoot, name, 'dafny'),
+  });
+  let inputs = null;
+
+  const { tla } = freshness(projectRoot, name, manifest);
+  if (!tla.passing || tla.stale) {
+    return result({ status: 'error', summary: `the contract comes from the TLA+ model, whose check is ${tla.stale ? 'stale' : `'${tla.status}'`} — run \`rd-flow tla check ${name}\` first` });
+  }
+  const model = inputsHash(projectRoot, name, 'tla');
+  const derived = deriveContract(projectRoot, p, { timeoutMs: timeLeft() });
+  if (derived.status) return result(derived);
+  writeContract(p, name, derived.translation);
+
+  // Hash *before* checking so an edit during a long run can't be credited.
+  inputs = inputsHash(projectRoot, name, 'dafny');
+  if (inputsHash(projectRoot, name, 'tla') !== model) return result({ status: 'error', summary: 'the TLA+ model changed while the contract was derived from it — run again' });
+  const problems = authorProblems(p);
+  if (problems.length) {
+    return result({ status: 'failed', summary: `${problems[0]}${problems.length > 1 ? ` (and ${problems.length - 1} more)` : ''}`, details: problems });
+  }
+
+  const run = runProcess(resolveTool(projectRoot, 'dafny'), ['verify', '--verify-included-files', p.dafny.contract], { timeoutMs: timeLeft() });
+  const proof = interpretDafnyVerify(run);
+  if (proof.status !== 'verified') return result(proof, run);
+
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-flow-tlc-'));
+  try {
+    const agreement = compareContract(projectRoot, p, derived, {
+      distinctStates: manifest.checks.tla.distinct_states,
+      timeLeft,
+      metadir: () => fs.mkdtempSync(path.join(scratch, 'm-')),
+    });
+    if (agreement.status !== 'verified') return result(agreement, run);
+    return result({ ...proof, summary: `${proof.summary}; ${agreement.summary}` }, run);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 export function runBuild(projectRoot, name, { target, timeout, force = false } = {}) {
@@ -179,7 +236,7 @@ export function interpretDafnyVerify(run) {
       return { status: 'failed', summary: `${counts.errors} verification error(s) despite exit 0`, counts };
     }
     if (counts.verified === 0) {
-      return { status: 'failed', summary: '0 verified: spec.dfy has nothing to prove, so this run proves nothing', counts };
+      return { status: 'failed', summary: '0 verified: there is nothing to prove, so this run proves nothing', counts };
     }
     return { status: 'verified', summary: `${counts.verified} verified, 0 errors`, counts };
   }
@@ -250,6 +307,7 @@ function renderProofReport({ name, stamp, verdict, run }) {
     `- Summary: ${verdict.summary}`,
     `- Exit code: ${run.exitCode ?? '(none)'}`,
     `- Duration: ${(run.durationMs / 1000).toFixed(1)}s`,
+    ...(verdict.details?.length ? ['', '## Findings', ...verdict.details.map((d) => `- ${d}`)] : []),
     '',
     '## stdout',
     '```',
