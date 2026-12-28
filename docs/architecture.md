@@ -34,7 +34,8 @@ There are three layers, deliberately separated:
 
 - One module per workflow operation. Pure functions over a project root
   and structured args, returning JSON-serialisable results.
-- This is the future MCP server surface. See `mcp-boundaries.md`.
+- Called by both the CLI and the MCP server (`src/mcp/`). See
+  `mcp-boundaries.md`.
 - File I/O, subprocess spawning, and YAML/JSON shape all live here.
 
 ### C. Artefact layer (`.formal/specs/<name>/`)
@@ -53,8 +54,8 @@ There are three layers, deliberately separated:
 | Artefact | Per-spec only | Per-spec content |
 
 We can replace the skills (Claude Code → Copilot, …) without rewriting
-services. We can lift services into an MCP server without touching the
-artefact format. And every artefact is just a file in git.
+services. The MCP server wraps services without touching the artefact
+format. And every artefact is just a file in git.
 
 ## Extension points
 
@@ -63,5 +64,5 @@ artefact format. And every artefact is just a file in git.
 - **New phase**: add a service module, a rule file, a template, and a
   skill. Update `PHASES` in `src/services/status.js` and `PHASE_ORDER` in
   `src/workflow/phases.js`.
-- **MCP server**: wrap each function in `src/services/` as a tool. See
+- **New MCP tool**: add an entry to `src/mcp/tools.js`. See
   `mcp-boundaries.md`.

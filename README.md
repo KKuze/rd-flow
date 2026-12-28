@@ -8,7 +8,7 @@ feature work, oriented around
 
 This is an extensible **prototype**, not a finished product. The goal is
 to lock in the right boundaries (skills / services / artefacts) so that
-future work — multi-agent support, an MCP server, deeper tool integration —
+future work — multi-agent support, deeper tool integration —
 plugs in without re-architecting.
 
 ## Install
@@ -54,10 +54,22 @@ record `skipped`, which never opens a gate. `rd-flow validate` closes the
 spec only when every check is passing and fresh and `mapping.md` resolves.
 See `docs/workflow.md`.
 
+## Use from an agent (MCP)
+
+`rd-flow mcp` is an MCP server that offers the same operations as tools:
+
+```bash
+cd /path/to/your/project
+claude mcp add rd-flow -- node /path/to/rd-flow/bin/rd-flow.js mcp
+```
+
+Run `npm install` in the rd-flow checkout first. See `docs/mcp-boundaries.md`.
+
 ## Dependencies
 
-Node >= 20 and one runtime dependency, [`yaml`](https://www.npmjs.com/package/yaml)
-(ISC, no transitive deps) for `manifest.yaml`. TLA+ needs Java; Dafny
+Node >= 20 and two runtime dependencies: [`yaml`](https://www.npmjs.com/package/yaml)
+for `manifest.yaml` and [`@modelcontextprotocol/server`](https://www.npmjs.com/package/@modelcontextprotocol/server)
+for `rd-flow mcp`. TLA+ needs Java; Dafny
 self-contained builds need nothing else. `rd-flow tools install` fetches
 both with pinned SHA-256 checksums.
 
@@ -134,4 +146,4 @@ compiled spec is stale).
 
 - `docs/architecture.md` — three-layer design (skills / services / artefacts)
 - `docs/workflow.md`     — end-to-end walkthrough
-- `docs/mcp-boundaries.md` — how the service layer maps to a future MCP server
+- `docs/mcp-boundaries.md` — the MCP server: setup, tools, design

@@ -1,27 +1,13 @@
-# MCP integration (planned)
+# MCP server
 
-This directory is the parking spot for the future MCP server. Today the
-workflow operations live as plain functions in `src/services/`; an MCP server
-will wrap those functions one-for-one.
+`rd-flow mcp` serves the operations in `src/services/` to agents over stdio.
 
-Planned tools (1:1 with the existing service functions):
+| File          | Role |
+| ------------- | ---- |
+| `tools.js`    | Tool table: name, description, input schema, service call |
+| `server.js`   | Protocol: registers the table, reports progress, picks the project root |
+| `run-tool.js` | Runs one call in a child process and kills it on cancellation |
+| `worker.js`   | That child process |
 
-| MCP tool                  | Service function                       |
-| ------------------------- | -------------------------------------- |
-| `workflow.init`           | `installer/install.install`            |
-| `workflow.status`         | `services/workflow.status`             |
-| `workflow.advance`        | `services/workflow.advance`            |
-| `workflow.gate`           | `services/workflow.gate`               |
-| `spec.create`             | `services/spec.createSpec`             |
-| `spec.list`               | `services/spec.listSpecs`              |
-| `tla.scaffold`            | `services/tla.scaffold`                |
-| `tla.check`               | `services/tla.runCheck`                |
-| `dafny.scaffold`          | `services/dafny.scaffold`              |
-| `dafny.verify`            | `services/dafny.runVerify`             |
-| `implementation.scaffold` | `services/implementation.scaffold`     |
-| `validate.run`            | `services/validate.runValidate`        |
-| `tools.install`           | `services/tools.install`               |
-| `tools.uninstall`         | `services/tools.uninstall`             |
-| `tools.status`            | `services/tools.status`                |
-
-See `docs/mcp-boundaries.md` for the rationale.
+To add a tool, add an entry to `tools.js`. Setup, the tool list and the
+design rationale are in `docs/mcp-boundaries.md`.

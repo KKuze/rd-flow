@@ -1,7 +1,7 @@
 // High-level workflow operations.
 //
-// The functions exported here are the units we expect to expose as MCP
-// tools once we lift the service layer into an MCP server. They each:
+// The functions exported here are called by the CLI and exposed as MCP tools
+// (src/mcp/tools.js). They each:
 //   - take `projectRoot` (or implicit cwd) plus structured args
 //   - return plain JSON-serialisable results
 //   - never read from process.stdin or print directly (the CLI does that)
