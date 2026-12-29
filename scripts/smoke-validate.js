@@ -14,7 +14,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { specPaths } from '../src/services/paths.js';
-import { installFakeTools, writeCounterModel } from '../test/helpers/fake-tools.js';
+import { installFakeTools, fillIn, writeCounterModel } from '../test/helpers/fake-tools.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -36,7 +36,7 @@ function run(args) {
 }
 
 // Rows that map every operation, so that a case can add what it is about.
-const OPERATIONS = ['Start', 'Step', 'Reset'].map((op) => [`dafny/spec.dfy::${op}`, 'src/ledger.js', 'whole-file reference']);
+const OPERATIONS = ['Start', 'Step', 'Reset'].map((op) => [`dafny/spec.dfy::${op}`, 'src/ledger.js::step', 'by symbol']);
 
 function writeMapping(rows) {
   const lines = [
@@ -100,6 +100,9 @@ try {
     ['tla/model.tla::Inv', 'src/ledger.js:1', 'invariant realised by step()'],
     ...OPERATIONS,
   ]);
+  run(['validate', SPEC]);
+  check('unfilled documents reported', ['brief', 'requirements', 'implementation/plan'].every((f) => report().includes(`${f}.md`)));
+  fillIn(specPaths(project, SPEC));
   const r4 = run(['validate', SPEC]);
   check('validate exits 0', r4.ok);
   check('report shows passed', /Status: \*\*passed\*\*/.test(report()));
@@ -121,7 +124,7 @@ try {
   console.log('# broken code reference → blocked');
   writeMapping([
     ['tla/model.tla::Inv', 'src/ledger.js:900', 'line past EOF'],
-    ['dafny/spec.dfy::Step', 'src/does-not-exist.js', 'missing file'],
+    ['dafny/spec.dfy::Step', 'src/does-not-exist.js:1', 'missing file'],
   ]);
   run(['validate', SPEC]);
   check('past-EOF line reported', /points past end of file/.test(report()));

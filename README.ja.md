@@ -193,10 +193,26 @@ rd-flow impl scaffold account
 `.formal/specs/account/implementation/mapping.md`の`(file:lineno)`を置き換え、仕様のどの部分がどのコードに当たるかを書きます。
 
 ```
-| `tla/model.tla::Inv`         | src/account.js   |       |
-| `dafny/spec.dfy::Start`      | src/account.js:1 |       |
-| `dafny/spec.dfy::Deposit`    | src/account.js:3 |       |
-| `dafny/spec.dfy::Withdraw`   | src/account.js:8 |       |
+| `tla/model.tla::Inv`         | src/account.js::deposit     |       |
+| `dafny/spec.dfy::Start`      | src/account.js::openAccount |       |
+| `dafny/spec.dfy::Deposit`    | src/account.js::deposit     |       |
+| `dafny/spec.dfy::Withdraw`   | src/account.js::withdraw    |       |
+```
+
+`src/account.js:3`のように、行番号でも指定できます。
+
+`validate`は、目的・要件・計画が文章で書かれ、テンプレートの行が残っていないことも確かめます。短くてかまいません。
+
+```bash
+cd .formal/specs/account
+echo "口座の残高不足と上限超過を防ぐ。" > brief.md
+cat > requirements.md <<'EOF'
+- F1. 入金で残高が増え、出金で残高が減る。
+- F2. INV1を破る操作は断る。
+- INV1. 残高は0から上限までに収まる。
+EOF
+echo "src/account.jsに操作ごとの関数を1つずつ作り、ルールごとにテストする。" > implementation/plan.md
+cd -
 ```
 
 ```console
@@ -218,7 +234,7 @@ $ rd-flow validate account
 | ------------ | ---- |
 | 残高が0から`Limit`に収まる | `Limit = 5`でモデルが取りうる全状態を、TLA+で確認。ほかの上限については証明していません。 |
 | Dafnyの各メソッドがモデルどおりに動く | すべての`Limit`と金額、0から`Limit`までのすべての残高について証明。モデルが許すときは実行し、許さないときだけ断ります。 |
-| 対応表に漏れがなく、その後の変更もない | すべての操作に、実在するファイルを指す行があり、ファイルは確認したときのまま。 |
+| 対応表に漏れがなく、その後の変更もない | すべての操作に、コード内の実在する場所を指す行があり、ファイルは確認したときのまま。対応が正しいかどうかは、人が判断します。 |
 
 確かめていないこと:
 
@@ -244,7 +260,7 @@ $ rd-flow question answer account Q1 --text "2回目の取り消しは断る" --
 [rd-flow] Q1 answered
 ```
 
-`validate`は、`requirements.md`に`Q1`と書かれていることも確かめます。同梱のスキルは、こうした質問を探し、あなたに見せて、答えを待つようエージェントに指示します。ただし、rd-flowは誰も気づかなかった質問を見つけられません。答えが本当に人のものかどうかも判定できません。
+モデルを検査したのは答えが出る前なので、TLA+の結果は無効になります。答えに合わせて必要ならモデルを直し、`tla check`をもう一度実行してください。`validate`は、`requirements.md`に`Q1`と書かれていることも確かめます。同梱のスキルは、こうした質問を探し、あなたに見せて、答えを待つようエージェントに指示します。ただし、rd-flowは誰も気づかなかった質問を見つけられません。答えが本当に人のものかどうかも判定できません。
 
 ## よく使うコマンド
 
@@ -256,8 +272,8 @@ rd-flow dafny build account --target py   # コードを生成(cs, java, go, js,
 rd-flow help                # そのほかのコマンド
 ```
 
-- 各段階には、その前の検査に合格し、すべての質問が片付かないと進めません。検査済みのファイルを編集すると、検査し直すまで結果は古いものとして扱われます。
-- `--force`を付けると、そのコマンドに限ってこの制限を外せます。外したことは記録に残ります。
+- 各段階には、その前の検査に合格し、すべての質問が片付かないと進めません。検査済みのファイル、rd-flow、ツールのどれかが変わるか、質問に答えると、検査し直すまで結果は古いものとして扱われます。
+- `--force`を付けると、そのコマンドに限って検査の合格を待たずに進めます。進めたことは記録に残ります。未回答の質問は`--force`でも飛ばせません。
 - 検査と`validate`は、成功しなければ終了コード1を返すので、CIで使えます。ツールが入っていない場合は`skipped`となり、成功とは見なしません。
 
 各段階の説明は[docs/workflow.md](docs/workflow.md)(英語)にあります。
@@ -290,6 +306,14 @@ rd-flow tools install --tool tla --force
 ```
 
 `init --force`は、`.formal/settings/`と`.claude/skills/`にコピーされたファイルを置き換えます。編集している場合は、後で変更を戻せるように、先にコミットしてください。作成した仕様には影響しません。
+
+検査の方法が変わる更新をすると、更新前の結果は無効になります。どれが無効かは`rd-flow status`で分かります。検査をやり直し、仕様をもう一度完了させてください。以前の版にはなかった点を指摘されることもあります。
+
+```bash
+rd-flow tla check <name>
+rd-flow dafny verify <name>
+rd-flow validate <name>
+```
 
 **`dafny/spec.dfy`に`TLA.Done`と`TLA.Refused`がない仕様がある場合**、以前の証明は無効になります。契約をTLA+のモデルから作り、操作できるかどうかも各操作が判定するようになったためです。古いファイルを別名で残し、中身を新しいファイルに移してください。操作の`requires`に書いていた条件は、`TLA.Refused`を返す判定に書き換えます。
 

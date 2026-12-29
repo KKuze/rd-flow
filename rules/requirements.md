@@ -11,9 +11,11 @@ Rules:
 4. Do not pick a reading. Wherever the request can be read in more than one
    way and the readings behave differently, record a question with
    `rd-flow question add`; see below. Gates from `dafny-refine` on stay closed
-   until every question is settled.
+   until every question is settled, and `--force` does not pass them.
 5. Carry each answer into `requirements.md` with its id (`Q1`). `rd-flow
-   validate` blocks until every answered question is cited there.
+   validate` blocks until every answered question is cited there. An answer
+   also makes the TLA+ result stale: change the model if the answer calls for
+   it, then run `rd-flow tla check` again.
 
 ## Finding the questions
 

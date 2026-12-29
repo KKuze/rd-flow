@@ -49,8 +49,10 @@ new `blockers` entry on `manifest.yaml` or a one-line note in
 ## Gates and `--force`
 
 rd-flow refuses to move a spec forward while a required check is not
-passing or is **stale** (its input files changed after the last run), or
-while a question about the requirements is open.
+passing or is **stale** (its input files, rd-flow or the tools changed after
+the last run, or a question was answered since), or while a question about the
+requirements is open. `--force` does not pass an open question; only an answer
+from the user, or withdrawing the question, does.
 Never pass `--force` on your own initiative: ask the user first, and only
 after explaining which gate is closed. Overrides are recorded in
 `manifest.overrides`.

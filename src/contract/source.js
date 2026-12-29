@@ -103,7 +103,7 @@ function hasBody(list, start) {
   let depth = 0;
   let operand = false; // has an operand just ended?
   let clause = false; // past the signature?
-  let matches = 0; // `match x` seen, its `{ case …` not yet
+  let blocks = 0; // `match x` or `calc ==#[k]` seen, its `{` not yet
   // A `|` after an operand closes `|s|`, or separates as in `set x | x > 0`.
   const bars = []; // '|' or 'comprehension', the innermost last
   for (let i = start + 1; i < list.length; i++) {
@@ -116,16 +116,16 @@ function hasBody(list, start) {
     }
     if (t.type === 'attribute') depth++; // leaves `operand` as it was
     else if (opens) {
-      if (t.text === '{' && operand) {
-        if (!matches) return true;
-        matches--;
+      if (t.text === '{' && (operand || list[i - 1].text === 'calc')) {
+        if (!blocks) return true;
+        blocks--;
       }
       depth++;
       operand = true;
     } else if (t.type === 'word') {
       if (NEXT.has(t.text)) return false;
       if (CLAUSES.has(t.text)) clause = true;
-      if (t.text === 'match') matches++;
+      if (t.text === 'match' || t.text === 'calc') blocks++;
       if (COMPREHENSION.has(t.text) && !['<', '[', '{'].includes(list[i + 1]?.text)) bars.push('comprehension');
       operand = !BEFORE_OPERAND.has(t.text);
     } else if (t.text === '|' && t.type === 'other') {

@@ -17,7 +17,7 @@ import { updateManifest } from '../src/services/status.js';
 import { inputsHash } from '../src/services/integrity.js';
 import { runValidate } from '../src/services/validate.js';
 import { specPaths } from '../src/services/paths.js';
-import { TLC_PASS, fakeTlc, installFakeTools, writeCounterModel } from './helpers/fake-tools.js';
+import { TLC_PASS, fakeTlc, installFakeTools, fillIn, writeCounterModel } from './helpers/fake-tools.js';
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'verify-formal.js');
 
@@ -123,6 +123,7 @@ test('mapped code edited after the spec was closed fails', () => {
   const p = addSpec('a');
   impl.scaffold(root, 'a');
   fs.writeFileSync(path.join(root, 'impl.js'), 'one\n');
+  fillIn(p);
   fs.writeFileSync(p.implementation.mapping, `| Spec | Code |\n| --- | --- |\n${['Start', 'Step', 'Reset'].map((op) => `| \`dafny/spec.dfy::${op}\` | \`impl.js:1\` |\n`).join('')}`);
   assert.equal(runValidate(root, 'a').status, 'passed');
   assert.equal(verify().code, 0);

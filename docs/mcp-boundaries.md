@@ -25,7 +25,7 @@ take no path argument, so an agent cannot reach another project through it.
 | `workflow_init`           | `installer/install.install`        | Keeps existing files unless `force`. |
 | `workflow_status`         | `services/workflow.status`         | Whole project or single spec. |
 | `workflow_gate`           | `services/workflow.gate`           | Read-only gate evaluation. |
-| `workflow_advance`        | `services/workflow.advance`        | Gated; `force` records an override. |
+| `workflow_advance`        | `services/workflow.advance`        | Gated; `force` records an override, and does not pass an open question. |
 | `spec_create`             | `services/spec.createSpec`         | Fails on duplicate. |
 | `spec_list`               | `services/spec.listSpecs`          |  |
 | `question_add`            | `services/questions.add`           | Closes the gates from `dafny-refine` on. |

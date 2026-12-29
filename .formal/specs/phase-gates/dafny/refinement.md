@@ -19,6 +19,7 @@ A prose companion to the Dafny files:
 | `examined[c]` (ghost)    | `Finish(..., snapshot)` + lemma `FinishCreditsOnlyExaminedContent` | |
 | `running[c]`             | `snapshot` parameter of `Finish`              | Any snapshot is allowed, so edits during a run are covered. |
 | `phase`                  | `State.phase` (all 9 phases)                  | The model's `tla-model` stands for every ungated phase. |
+| `Outdated` in `hash`, `running` | `Hash.answers` differs from `State.answers` | The model marks what TLC read before an answer; `gates.dfy` and the manifest count the answers. |
 | `asking`                 | `State.openQuestions > 0`                     | The model does not count the open questions; `gates.dfy` and the manifest do. |
 | `entry` (ghost)          | `overrides` and the lemmas `EnterSound`, `StartBuildSound`, `FinishSound`, `ValidateSound` | |
 
@@ -28,16 +29,17 @@ same by *fresh*, *gate open* and *a finished check moves the phase on*.
 
 | Operation | Taken by |
 | --------- | -------- |
-| `Edit`, `StartCheck`, `StartBuild` | written out: they only change a file or take a snapshot |
-| `Ask`, `Settle(left)` | `Ask`, `Settle`, for a count that agrees with `asking` and `left` |
+| `Edit`, `StartCheck` | written out: they only change a file or take a snapshot |
+| `StartBuild` | `StartBuild(s, force)` decides, with `--force`; the snapshot is written out |
+| `Ask`, `Settle(left, answered)` | `Ask`, `Settle`, for a count that agrees with `asking` and `left` |
 | `FinishCheck(c, v)` | `Finish` → `AutoAdvance`, for every verdict `v` |
 | `Enter(p)`  | `Enter(s, p, force)`; the model's step is the one with `--force` |
 | `Validate`  | `ValidateSpec`; gate part only, artefact and mapping checks are file-system work and not modelled |
 
 Each operation also refuses exactly where the model has no step: a check that
 is already running, a verdict the check cannot give, `validate` as a target of
-`Enter`, a closed gate or a failed build for `Validate` (decided by
-`ValidateSpec`).
+`Enter`, an open question for `Enter` into a gated phase and for `StartBuild`, a closed
+gate or a failed build for `Validate` (decided by `ValidateSpec`).
 
 Not in the contract, because the model leaves verdicts free: `InterpretTlc`,
 `InterpretDafnyVerify`, `InterpretDafnyBuild`, which compute them. They have
@@ -55,6 +57,7 @@ clean sources and a contract that agrees with TLC; that is tested
 | INV4 `ClosedOnlyByValidate` | `EnterSound` (`Enter(s, Validate, force).None?`) |
 | INV5 `OpenQuestionCloses` | `OpenQuestionCloses` |
 | INV5 `NoEntryWhileAsking` | `OpenQuestionNeverAdvances`, `OpenQuestionCloses` |
+| INV6 `AnswerNeedsNewCheck` | `AnswerNeedsNewCheck`, `AnswersOnlyGrow` |
 | CE2 (edited mid-run) | `StaleSnapshotNeverAdvances` |
 | F1 (what a Dafny result depends on) | `DafnyDependsOnBothInputs` |
 | F3 (gate contents) | `GateRequirements`, `UngatedAlwaysOpen` |
@@ -65,7 +68,7 @@ clean sources and a contract that agrees with TLC; that is tested
 These lemmas are about `gates.dfy` on its own. That the invariants hold in the
 model is checked by TLC, for the constants in `model.cfg`.
 
-`dafny verify`: 123 verified, 0 errors.
+`dafny verify`: 129 verified, 0 errors.
 
 ## Findings made during refinement
 
@@ -105,10 +108,13 @@ are rejected (at least one proof obligation fails):
 | `dafny-refine` gate emptied | 2 errors |
 | `--force` without recording the override | 1 error |
 | auto-advance not forward-only (pre-D2) | rejected by `FinishNeverRegresses` |
+| `--force` passes an open question, in `Enter` or in `StartBuild` (current files) | rejected by `OpenQuestionCloses` and `spec.dfy` |
+| answers not counted, or not part of what a TLA+ run records (current files) | rejected by `AnswerNeedsNewCheck` |
 | gate ignores open questions (added with F8, on the current files) | rejected by `GateAgrees` |
 
 ## Open obligations
 
 - None in Dafny. Not covered by this spec: the artefact/mapping half of
-  `validate`, including whether answers are cited, what a question must contain, report rendering, the installer, and the manifest lock
+  `validate`, including whether answers are cited and documents filled in, what a
+  question must contain, how tool versions are found out, report rendering, the installer, and the manifest lock
   (`src/utils/lock.js`, exercised by a multi-process stress test instead).

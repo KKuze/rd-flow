@@ -62,7 +62,7 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
   }
 
   // Hash *before* running so an edit during a long check can't be credited.
-  const from = origin(projectRoot, name, 'tla');
+  const from = origin(projectRoot, name, 'tla', readManifest(projectRoot, name));
   const run = invokeTLC(projectRoot, p, timeoutMs(projectRoot, 'tla', timeout));
   const { invariants, properties, limits } = parseConfig(readFile(p.tla.cfg));
   const verdict = interpretTlc(run, invariants.length + properties.length);

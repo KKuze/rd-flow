@@ -2,7 +2,7 @@
 
 - Current phase: **validate**
 - Created: 2026-12-20T09:30:26.547Z
-- Updated: 2026-12-29T10:12:02.375Z
+- Updated: 2026-12-29T16:43:48.832Z
 
 ## Artifacts
 - brief: draft
@@ -16,14 +16,14 @@
 - validation: passed
 
 ## Checks
-- TLA+: passed (last: 2026-12-29T10:05:16.278Z)
-  - no error found (33909388 states generated, 2084040 distinct)
-- Dafny: verified (last: 2026-12-29T10:08:13.498Z)
-  - 123 verified, 0 errors; contract agrees with TLC on 250 of 2084040 states and 3474 steps (sampled)
-- Dafny build [js]: built (last: 2026-12-29T10:08:41.661Z)
+- TLA+: passed (last: 2026-12-29T16:41:27.406Z)
+  - no error found (51882644 states generated, 3418800 distinct)
+- Dafny: verified (last: 2026-12-29T16:43:16.352Z)
+  - 129 verified, 0 errors; contract agrees with TLC on 250 of 3418800 states and 3130 steps (sampled)
+- Dafny build [js]: built (last: 2026-12-29T16:43:41.141Z)
   - dafny build --target js produced 2 file(s)
-- Validation: passed (last: 2026-12-29T10:12:02.371Z)
-  - 29 mapping row(s) verified
+- Validation: passed (last: 2026-12-29T16:43:48.826Z)
+  - 31 mapping row(s) verified
 
 ## Blockers
 - (none)

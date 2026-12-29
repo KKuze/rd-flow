@@ -9,7 +9,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { specPaths } from '../src/services/paths.js';
-import { dafnyVerified, fakeDafny, fakeTlc, installFakeTools, writeCounterModel } from './helpers/fake-tools.js';
+import { renderTemplate } from '../src/services/templates.js';
+import { dafnyVerified, fakeDafny, fakeTlc, fillIn, installFakeTools, writeCounterModel } from './helpers/fake-tools.js';
 
 const BIN = fileURLToPath(new URL('../bin/rd-flow.js', import.meta.url));
 const OPERATIONS = ['Start', 'Step', 'Reset'];
@@ -43,7 +44,8 @@ function closeSpec() {
   cli('impl', 'scaffold', 'a');
   write('one.js', 'one\n');
   write('two.js', 'two\n');
-  map('one.js:1', './one.js', 'two.js');
+  map('one.js:1', './one.js:1', 'two.js:1');
+  fillIn(p);
   const r = cli('validate', 'a');
   assert.equal(r.code, 0, r.out);
 }
@@ -126,9 +128,9 @@ test('--no-advance passes without closing the spec; deleted code is reported', (
 
 // Each of these would let changed code or a changed spec pass as confirmed.
 for (const [what, change, message] of [
-  ['a mapped file is dropped', () => map('one.js'), /two\.js is no longer mapped/],
-  ['a mapped file is added', () => map('one.js', 'two.js', 'three.js'), /three\.js is mapped now/],
-  ['a mapped file is renamed', () => { fs.renameSync(path.join(root, 'two.js'), path.join(root, 'three.js')); map('one.js', 'three.js'); }, /two\.js is no longer mapped/],
+  ['a mapped file is dropped', () => map('one.js:1'), /two\.js is no longer mapped/],
+  ['a mapped file is added', () => map('one.js:1', 'two.js:1', 'three.js:1'), /three\.js is mapped now/],
+  ['a mapped file is renamed', () => { fs.renameSync(path.join(root, 'two.js'), path.join(root, 'three.js')); map('one.js:1', 'three.js:1'); }, /two\.js is no longer mapped/],
   ['the requirements change', () => fs.appendFileSync(p.requirements, 'more\n'), /requirements\.md changed/],
   ['the Dafny code changes', () => { fs.appendFileSync(p.dafny.spec, '// more\n'); cli('dafny', 'verify', 'a'); }, /spec\.dfy changed/],
   ['the model changes', () => { fs.appendFileSync(p.tla.model, '\\* more\n'); cli('tla', 'check', 'a'); cli('dafny', 'verify', 'a'); }, /model\.tla changed/],
@@ -164,11 +166,37 @@ test('mapping.md cannot stand in for code or leave operations out', () => {
     ['| `dafny/spec.dfy::Step` | `one.js` |', /no row for `dafny\/spec\.dfy::Reset`/],
     ['| `tla/model.tla` | `/etc/hostname` |', /outside the project/],
     ['| `tla/model.tla` | `.formal/specs/a/dafny/spec.dfy` |', /part of the specification/],
-    ['| `tla/model.tla::callers` | `one.js` |', /symbol 'callers' not found/], // only in a comment
+    ['| `tla/model.tla::callers` | `one.js:1` |', /symbol 'callers' not found/], // only in a comment
+    ['| `tla/model.tla` | `one.js` |', /names a whole file/],
+    ['| `tla/model.tla` | `one.js::` |', /names a whole file/],
+    ['| `tla/model.tla` | `one.js:2` |', /points at a line with nothing on it/],
+    ['| `tla/model.tla` | `one.js:3` |', /points past end of file/],
+    ['| `tla/model.tla` | `one.js::on` |', /symbol 'on' not found in one\.js/],
   ]) {
     fs.writeFileSync(p.implementation.mapping, `| Spec | Code |\n| --- | --- |\n${rows}\n`);
     assert.match(cli('validate', 'a').out, message);
   }
+});
+
+test('a place in the code can be named by its symbol', () => {
+  closeSpec();
+  map('one.js::one', 'two.js::two');
+  assert.equal(cli('validate', 'a').code, 0);
+});
+
+test('documents left as the template had them block', () => {
+  closeSpec();
+  for (const [file, name] of [[p.brief, 'brief.md'], [p.requirements, 'requirements.md'], [p.implementation.plan, 'implementation/plan.md']]) {
+    const text = fs.readFileSync(file, 'utf8');
+    fs.rmSync(file);
+    if (file === p.implementation.plan) cli('impl', 'scaffold', 'a');
+    else fs.writeFileSync(file, renderTemplate(name, { spec_name: 'a', title: 'a', date: '2026-01-01', summary: '(fill in)' }));
+    assert.match(cli('validate', 'a', '--no-advance').out, new RegExp(`${name.replace('/', '\\/')} says nothing beyond its template`));
+    fs.appendFileSync(file, '\nSomething of our own.\n');
+    assert.match(cli('validate', 'a', '--no-advance').out, new RegExp(`${name.replace('/', '\\/')} still has unfilled lines`));
+    fs.writeFileSync(file, text);
+  }
+  assert.equal(cli('validate', 'a').code, 0);
 });
 
 test('switches take no value, and unknown options are refused', () => {

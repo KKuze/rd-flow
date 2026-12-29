@@ -21,6 +21,7 @@ import { exists, readFile, writeFileSafe } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
 import { freshness, openQuestions, PASSING } from './integrity.js';
 import { changedSinceClosed, closingHashes, readMapping } from './mapping.js';
+import { placeholderProblems } from './placeholders.js';
 
 export function runValidate(projectRoot, name, { advance = true, acceptCode = false } = {}) {
   if (acceptCode && !advance) {
@@ -34,6 +35,7 @@ export function runValidate(projectRoot, name, { advance = true, acceptCode = fa
 
   const findings = [];
   findings.push(...checkArtefacts(p));
+  findings.push(...checkFilledIn(p));
   findings.push(...checkGates(projectRoot, manifest));
   findings.push(...checkQuestions(p, manifest));
   const { rows, problems } = readMapping(projectRoot, name);
@@ -94,6 +96,16 @@ function checkArtefacts(p) {
   return required
     .filter(([, file]) => !exists(file))
     .map(([label]) => blocker(`missing artefact: ${label}`));
+}
+
+// A document nobody wrote is as good as missing. See placeholders.js for what
+// this can tell.
+function checkFilledIn(p) {
+  return [
+    ['brief.md', p.brief],
+    ['requirements.md', p.requirements],
+    ['implementation/plan.md', p.implementation.plan],
+  ].filter(([, file]) => exists(file)).flatMap(([name, file]) => placeholderProblems(file, name).map(blocker));
 }
 
 // The mechanical gates, evaluated against integrity.freshness(): a check

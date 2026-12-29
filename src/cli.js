@@ -54,7 +54,10 @@ Phases: discovery | requirements | tla-model | tla-check |
 Gates: entering dafny-refine needs a fresh passing TLA+ check; entering
 dafny-build / implement / validate also needs a fresh Dafny verification.
 All of these also need every question of the spec to be settled.
---force overrides a closed gate and records it in manifest.overrides.
+--force overrides a gate that a check keeps closed and records it in
+manifest.overrides. It does not pass an open question.
+A result is stale once its inputs, rd-flow or the tools change; a TLA+ result
+also once a question is answered.
 
 Where a requirement can be read in more than one way, \`question add\`
 records it with an example, and the person who owns the requirement decides.

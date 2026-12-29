@@ -23,10 +23,14 @@ One line per property in `model.tla`, linked to `requirements.md`.
 - `AutoAdvanceNeverRegresses` (action property, D2) — finishing a check
   never moves the phase backwards.
 - `NoEntryWhileAsking` (action property, INV5) — while a question is open, no
-  step enters a gated phase, except one with a recorded override. Unlike
+  step enters a gated phase, forced or not. Unlike
   `OpenQuestionCloses` it also catches a transition that does not ask the
   gate: TLC violates it in 4 steps if `open` in `FinishCheck` looks at the
-  checks only.
+  checks only, and in 3 if `Enter` lets `--force` pass.
+- `AnswerNeedsNewCheck` (action property, INV6) — an answer closes every gate,
+  and a TLC run that started before it cannot open one. TLC violates it in 4
+  steps if `Settle` leaves `running` as it is, and `Inv` in 5 if it leaves
+  `hash`.
 
 ## Liveness
 
@@ -42,9 +46,11 @@ so the model is not vacuous.
 - Non-passing verdicts collapsed to `failed` (= failed/error/timeout) and
   `skipped`.
 - Ungated phases collapsed to `tla-model`.
-- Questions reduced to whether any is open (`asking`); `Settle(left)` leaves
-  others open or not.
-- Result: 33,909,388 states generated, 2,084,040 distinct, no error.
+- Questions reduced to whether any is open (`asking`); `Settle(left, answered)`
+  leaves others open or not. Answers are not counted: what TLC read before the
+  last one becomes `Outdated`.
+- A change of the tools is an `Edit` of the files they read.
+- Result: 51,882,644 states generated, 3,418,800 distinct, no error.
 
 ## Counter-example bank
 

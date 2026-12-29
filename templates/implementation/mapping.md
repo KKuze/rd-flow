@@ -15,9 +15,10 @@ faithful to the spec?"
   `::<symbol>` suffix is optional, but when present the symbol must
   actually occur in the file, outside comments. Every operation of the
   contract needs a row with its symbol.
-- **Code location** — `<path-from-project-root>[:<line>]`, e.g.
-  `src/ledger.js:42`. The line number is optional; when present it must
-  be within the file. It has to be code of this project, not a part of
+- **Code location** — `<path-from-project-root>:<line>` or
+  `<path-from-project-root>::<symbol>`, e.g. `src/ledger.js:42` or
+  `src/ledger.js::withdraw`. A file alone is not enough. The line must have
+  something on it; the symbol must occur in the file. It has to be code of this project, not a part of
   the specification (`dafny/out/` counts as code).
 
 What the check cannot see: whether a row is true, whether the code it cites

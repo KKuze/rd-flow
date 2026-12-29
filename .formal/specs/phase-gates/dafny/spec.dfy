@@ -63,16 +63,19 @@ module PhaseGates {
     if v == consts.None then G.None else G.Some(v.name)
   }
 
-  function HashOf(consts: Constants, h: map<string, TLA.ModelValue>): G.Hash
+  // The model does not count answers: it marks what TLC read before the last
+  // one. Here that is a run at 0 answers where there is now 1.
+  function HashOf(consts: Constants, h: map<string, TLA.ModelValue>, c: string): G.Hash
     requires h.Keys == {"tla", "dfy"}
   {
-    G.Hash(Part(consts, h["tla"]), Part(consts, h["dfy"]))
+    G.Hash(Part(consts, h["tla"]), Part(consts, h["dfy"]),
+           if c != "tla" then G.None else if h["tla"] == consts.Outdated then G.Some(0) else G.Some(1))
   }
 
   function Record(consts: Constants, s: State, c: string): G.CheckRecord
     requires Shaped(s) && c in s.hash
   {
-    G.CheckRecord(StatusOf(s.status[c]), G.Some(HashOf(consts, s.hash[c])))
+    G.CheckRecord(StatusOf(s.status[c]), G.Some(HashOf(consts, s.hash[c], c)))
   }
 
   function Abs(consts: Constants, s: State): G.State
@@ -80,7 +83,7 @@ module PhaseGates {
   {
     G.State(s.content["tla"].name, s.content["dfy"].name,
             Record(consts, s, "tla"), Record(consts, s, "dafny"), Record(consts, s, "build"),
-            PhaseOf(s.phase), [], if s.asking then 1 else 0)
+            PhaseOf(s.phase), [], if s.asking then 1 else 0, 1)
   }
 
   function Snap(consts: Constants, s: State, c: string): map<string, TLA.ModelValue>
@@ -95,7 +98,7 @@ module PhaseGates {
   // What the proofs need of the model's invariant, without its quantifiers.
   ghost predicate Usable(consts: Constants, s: State) {
     Shaped(s) &&
-    s.content["tla"] != consts.None && s.content["dfy"] != consts.None &&
+    s.content["tla"] !in {consts.None, consts.Outdated} && s.content["dfy"] != consts.None &&
     s.status["tla"] in Known() && s.status["dafny"] in Known() && s.status["build"] in Known() &&
     s.phase in Phases(consts)
   }
@@ -178,11 +181,11 @@ module PhaseGates {
     assert |"verified"| == 8 && |"built"| == 5;
   }
 
-  lemma SameHash(consts: Constants, a: map<string, TLA.ModelValue>, b: map<string, TLA.ModelValue>)
+  lemma SameHash(consts: Constants, a: map<string, TLA.ModelValue>, b: map<string, TLA.ModelValue>, c: string)
     requires a.Keys == {"tla", "dfy"} && b.Keys == {"tla", "dfy"}
-    ensures HashOf(consts, a) == HashOf(consts, b) <==> a == b
+    ensures HashOf(consts, a, c) == HashOf(consts, b, c) <==> a == b
   {
-    if HashOf(consts, a) == HashOf(consts, b) {
+    if HashOf(consts, a, c) == HashOf(consts, b, c) {
       assert a["tla"] == b["tla"];
       assert a["dfy"] == b["dfy"];
     }
@@ -197,9 +200,9 @@ module PhaseGates {
     SnapIsSnapshot(consts, s, c);
     StatusMeansPassing(s.status[c], c);
     var now := Snap(consts, s, c);
-    SameHash(consts, s.hash[c], now);
+    SameHash(consts, s.hash[c], now, c);
     assert G.Rec(Abs(consts, s), CheckOf(c)) == Record(consts, s, c);
-    assert G.CurrentInput(Abs(consts, s), CheckOf(c)) == HashOf(consts, now);
+    assert G.CurrentInput(Abs(consts, s), CheckOf(c)) == HashOf(consts, now, c);
   }
 
   lemma PhasesAre(consts: Constants, p: string)
@@ -287,18 +290,37 @@ module PhaseGates {
 
   // The model only knows whether a question is open, so how many are is not
   // in `pre`; `left` says whether others remain.
-  method Settle(consts: Constants, pre: State, left: bool) returns (outcome: TLA.Outcome<State>)
+  method Settle(consts: Constants, pre: State, left: bool, answered: bool) returns (outcome: TLA.Outcome<State>)
     requires Assumptions(consts) && Invariant(consts, pre)
-    ensures outcome.Done? ==> Model.Settle(consts, pre, outcome.state, left)
+    ensures outcome.Done? ==> Model.Settle(consts, pre, outcome.state, left, answered)
     ensures outcome.Refused? ==> !(pre.asking)
   {
     InvariantIsUsable(consts, pre);
     var before := Abs(consts, pre).(openQuestions := if !pre.asking then 0 else if left then 2 else 1);
-    var after := G.Settle(before);
+    var after := G.Settle(before, answered);
     if after.None? {
       return TLA.Refused;
     }
-    return TLA.Done(pre.(asking := after.value.openQuestions > 0));
+    // One more answer than a TLA+ run has seen: what it read is outdated.
+    if after.value.answers == before.answers {
+      return TLA.Done(pre.(asking := after.value.openQuestions > 0));
+    }
+    return TLA.Done(pre.(
+      asking := after.value.openQuestions > 0,
+      hash := Lapsed(consts, pre.hash),
+      examined := Lapsed(consts, pre.examined),
+      running := Lapsed(consts, pre.running)));
+  }
+
+  function Lapsed(consts: Constants, m: map<string, map<string, TLA.ModelValue>>): map<string, map<string, TLA.ModelValue>>
+    requires "tla" in m
+    ensures Lapsed(consts, m) == Model.Lapse(consts, m)
+  {
+    var none := map["tla" := consts.None, "dfy" := consts.None];
+    var before := map["tla" := consts.Outdated, "dfy" := consts.None];
+    assert none == NoSnapshot(consts);
+    assert before == BeforeAnswer(consts) by { NamesDiffer(); }
+    if m["tla"] == none then m else m["tla" := before]
   }
 
   method StartCheck(consts: Constants, pre: State, c: string) returns (outcome: TLA.Outcome<State>)
@@ -335,7 +357,7 @@ module PhaseGates {
   method StartBuild(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)
     requires Assumptions(consts) && Invariant(consts, pre)
     ensures outcome.Done? ==> Model.StartBuild(consts, pre, outcome.state)
-    ensures outcome.Refused? ==> TLA.At(pre.running, "build") != NoSnapshot(consts)
+    ensures outcome.Refused? ==> !(!pre.asking && TLA.At(pre.running, "build") == NoSnapshot(consts))
   {
     InvariantIsUsable(consts, pre);
     outcome := StartBuildStep(consts, pre);
@@ -344,9 +366,10 @@ module PhaseGates {
   method StartBuildStep(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)
     requires Usable(consts, pre)
     ensures outcome.Done? ==> Model.StartBuild(consts, pre, outcome.state)
-    ensures outcome.Refused? ==> TLA.At(pre.running, "build") != NoSnapshot(consts)
+    ensures outcome.Refused? ==> !(!pre.asking && TLA.At(pre.running, "build") == NoSnapshot(consts))
   {
-    if !Idle(consts, pre, "build") {
+    // The model's step is the one with --force, so only a question refuses it.
+    if !Idle(consts, pre, "build") || G.StartBuild(Abs(consts, pre), true).None? {
       return TLA.Refused;
     }
     SnapIsSnapshot(consts, pre, "build");
@@ -363,7 +386,7 @@ module PhaseGates {
   lemma RecordedAgrees(consts: Constants, pre: State, c: string, v: string)
     requires Usable(consts, pre) && c in {"tla", "dafny", "build"} && v in Verdicts(consts, c)
     ensures Usable(consts, Recorded(pre, c, v))
-    ensures G.SetRec(Abs(consts, pre), CheckOf(c), G.CheckRecord(StatusOf(v), G.Some(HashOf(consts, pre.running[c]))))
+    ensures G.SetRec(Abs(consts, pre), CheckOf(c), G.CheckRecord(StatusOf(v), G.Some(HashOf(consts, pre.running[c], c))))
          == Abs(consts, Recorded(pre, c, v))
   {
     NamesDiffer();
@@ -377,7 +400,7 @@ module PhaseGates {
     ensures AutoTarget(consts, c) in Phases(consts)
     ensures PhaseOf(AutoTarget(consts, c)) == G.AutoTarget(CheckOf(c))
     ensures FinishCheck_move(consts, pre, v, c) <==>
-      G.Finish(Abs(consts, pre), CheckOf(c), StatusOf(v), HashOf(consts, pre.running[c])).phase != PhaseOf(pre.phase)
+      G.Finish(Abs(consts, pre), CheckOf(c), StatusOf(v), HashOf(consts, pre.running[c], c)).phase != PhaseOf(pre.phase)
     ensures FinishCheck_move(consts, pre, v, c) ==> FinishCheck_open(consts, pre, c, v)
   {
     NamesDiffer();
@@ -432,7 +455,7 @@ module PhaseGates {
   {
     MoveAgrees(consts, pre, c, v);
     var snapshot := pre.running[c];
-    var after := G.Finish(Abs(consts, pre), CheckOf(c), StatusOf(v), HashOf(consts, snapshot));
+    var after := G.Finish(Abs(consts, pre), CheckOf(c), StatusOf(v), HashOf(consts, snapshot, c));
     var moved := after.phase != PhaseOf(pre.phase);
     PhasesAre(consts, AutoTarget(consts, c));
     var none := map["tla" := consts.None, "dfy" := consts.None];
@@ -460,29 +483,32 @@ module PhaseGates {
   method Enter(consts: Constants, pre: State, p: string) returns (outcome: TLA.Outcome<State>)
     requires Assumptions(consts) && Invariant(consts, pre)
     ensures outcome.Done? ==> p in Enterable(consts) && Model.Enter(consts, pre, outcome.state, p)
-    ensures outcome.Refused? ==> p !in Enterable(consts)
+    ensures outcome.Refused? ==> !(p in Enterable(consts) && (p in GatedPhases(consts) ==> !pre.asking))
   {
     InvariantIsUsable(consts, pre);
     EnterableIs(consts, p);
     if !CanEnter(p) {
       return TLA.Refused;
     }
-    var post := EnterStep(consts, pre, p);
-    return TLA.Done(post);
+    outcome := EnterStep(consts, pre, p);
   }
 
-  method EnterStep(consts: Constants, pre: State, p: string) returns (post: State)
+  method EnterStep(consts: Constants, pre: State, p: string) returns (outcome: TLA.Outcome<State>)
     requires Usable(consts, pre)
     requires p in Enterable(consts)
-    ensures Model.Enter(consts, pre, post, p)
+    ensures outcome.Done? ==> Model.Enter(consts, pre, outcome.state, p)
+    ensures outcome.Refused? ==> !(p in GatedPhases(consts) ==> !pre.asking)
   {
     GateAgrees(consts, pre, p);
     PhasesAre(consts, p);
     PhasesAre(consts, "validate");
     // The model's step is the one with --force; without it a closed gate
     // means no step at all.
-    var after := G.Enter(Abs(consts, pre), PhaseOf(p), true).value;
-    post := pre.(phase := PhaseName(after.phase), entry := if after.overrides == [] then "open" else "forced");
+    var after := G.Enter(Abs(consts, pre), PhaseOf(p), true);
+    if after.None? {
+      return TLA.Refused;
+    }
+    return TLA.Done(pre.(phase := PhaseName(after.value.phase), entry := if after.value.overrides == [] then "open" else "forced"));
   }
 
   method Validate(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)

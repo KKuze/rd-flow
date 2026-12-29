@@ -12,7 +12,10 @@ import { install } from '../src/installer/install.js';
 import { parseManifest, serializeManifest } from '../src/services/manifest.js';
 import { specPaths } from '../src/services/paths.js';
 import * as dafny from '../src/services/dafny.js';
+import * as impl from '../src/services/implementation.js';
+import { origin } from '../src/services/integrity.js';
 import * as questions from '../src/services/questions.js';
+import { updateManifest } from '../src/services/status.js';
 import * as tla from '../src/services/tla.js';
 import { runValidate } from '../src/services/validate.js';
 import * as workflow from '../src/services/workflow.js';
@@ -77,9 +80,33 @@ test('an open question closes every gate after the TLA+ phases, and only those',
 
   questions.add(root, name, Q);
   questions.answer(root, name, 'Q1', { answer: 'no', by: 'accounting' });
-  assert.deepEqual(workflow.gate(root, name).unmet.length, 1, 'one of two is still open');
+  assert.match(workflow.gate(root, name).unmet.join(), /waiting for an answer to Q2/, 'one of two is still open');
   questions.withdraw(root, name, 'Q2', { reason: 'same as Q1' });
-  for (const to of PHASE_ORDER) assert.equal(gateOpen(to), true, to);
+  for (const to of PHASE_ORDER) assert.equal(gateOpen(to), !GATED.includes(to), `${to}: the model was checked before the answer`);
+  assert.equal(tla.runCheck(root, name).status, 'passed');
+  for (const to of PHASE_ORDER) assert.equal(gateOpen(to), true, `${to}: the proof still holds`);
+});
+
+test('an answer makes the TLA+ result stale, withdrawing does not', () => {
+  checked();
+  const why = () => { const { tla: t, dafny: d } = workflow.status(root, name).checks; return [t.why, d.why]; };
+  questions.add(root, name, Q);
+  questions.withdraw(root, name, 'Q1', { reason: 'duplicate' });
+  assert.deepEqual(why(), [undefined, undefined]);
+  questions.add(root, name, Q);
+  questions.answer(root, name, 'Q2', { answer: 'no', by: 'accounting' });
+  assert.deepEqual(why(), ['a question was answered since it ran', undefined]);
+  assert.match(workflow.gate(root, name).unmet.join(), /tla result is stale \(a question was answered since it ran\)/);
+  assert.match(dafny.runVerify(root, name).summary, /check is stale/);
+});
+
+test('a TLA+ run that started before the answer does not count', () => {
+  checked();
+  questions.add(root, name, Q);
+  const before = origin(root, name, 'tla', workflow.status(root, name).manifest);
+  questions.answer(root, name, 'Q1', { answer: 'no', by: 'accounting' });
+  updateManifest(root, name, (m) => { Object.assign(m.checks.tla, before); });
+  assert.equal(gateOpen('implement'), false);
 });
 
 test('a passing check does not move the phase past an open question', () => {
@@ -96,11 +123,18 @@ test('a passing check does not move the phase past an open question', () => {
   assert.equal(phase(), 'dafny-refine');
 });
 
-test('--force past a question is recorded, but cannot close the spec', () => {
+test('--force does not pass an open question', () => {
   checked();
   questions.add(root, name, Q);
-  workflow.advance(root, name, 'implement', { force: true });
-  assert.match(workflow.status(root, name).manifest.overrides[0], /forced into 'implement': waiting for an answer to Q1/);
+  const before = fs.readFileSync(p.manifestYaml, 'utf8');
+  for (const forced of [
+    ...GATED.slice(0, -1).map((to) => () => workflow.advance(root, name, to, { force: true })),
+    () => dafny.scaffold(root, name, { force: true }),
+    () => dafny.runBuild(root, name, { target: 'js', force: true }),
+    () => impl.scaffold(root, name, { force: true }),
+  ]) assert.throws(forced, /waiting for an answer to Q1[\s\S]*--force does not pass them/);
+  assert.equal(fs.readFileSync(p.manifestYaml, 'utf8'), before);
+  workflow.advance(root, name, 'requirements');
   assert.throws(() => workflow.advance(root, name, 'validate', { force: true }), /only `rd-flow validate/);
 });
 

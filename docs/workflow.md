@@ -96,9 +96,13 @@ rd-flow question withdraw approval Q2 --reason "same as Q1"
 
 - The example and at least two options are required, so that the person who
   decides can do so without reading the model.
-- While a question is open, every gate from `dafny-refine` on is closed and
-  `validate` is blocked. Writing and checking the TLA+ model stays possible: a
+- While a question is open, every gate from `dafny-refine` on is closed, also
+  for `--force`, and `validate` is blocked. Writing and checking the TLA+ model stays possible: a
   counter-example is often the best example for a question.
+- An answer makes earlier TLA+ results stale, also that of a run in progress,
+  even if the model stays as it is: it was checked before the answer was known.
+  Update the model if needed and run `tla check` again. The Dafny result stays
+  as long as the model does. Withdrawing a question changes nothing.
 - A settled question cannot be changed. If the decision changes, add a new one.
 - `validate` also blocks until `requirements.md` cites the id of every
   answered question, and lists withdrawn ones in its report.
@@ -136,7 +140,8 @@ All of them also need every question to be settled.
 with `--force`.
 
 `dafny scaffold`, `dafny build`, `impl scaffold` and `advance` refuse to
-proceed through a closed gate. `--force` overrides it and appends an entry
+proceed through a closed gate. `--force` overrides one that a check keeps
+closed, never one that waits for an answer, and appends an entry
 to `manifest.overrides` (also shown in `status.md` and
 `validation-report.md`). Running a check is
 never gated.
@@ -178,32 +183,38 @@ Override per run with `--timeout <sec>` on `tla check`, `dafny verify`, and
 rd-flow validate <name>
 ```
 
-Validation is the only phase that *refuses* to advance. It runs six
+Validation is the only phase that *refuses* to advance. It runs seven
 families of check and writes `validation-report.md`:
 
 1. **Artefact presence** — every phase before `validate` left its file
    behind (`brief.md`, `requirements.md`, `tla/model.tla`, `tla/model.cfg`,
    `dafny/spec.dfy`, `dafny/model.dfy`, `dafny/contract.dfy`,
    `implementation/plan.md`, `implementation/mapping.md`).
-2. **Gates** — `checks.tla` is `passed` and `checks.dafny` is `verified`.
+2. **Filled in** — `brief.md`, `requirements.md` and `plan.md` have no line
+   left as the template had it: an empty list item (`- F1.`), a label with
+   nothing after it, or only text in parentheses. Write it or delete it.
+   Something other than the template has to remain.
+3. **Gates** — `checks.tla` is `passed` and `checks.dafny` is `verified`.
    Every other verdict (`pending`, `failed`, `error`, `timeout`,
    `skipped`) blocks. `dafny_build` is optional: it blocks only when an
    attempted build ended `failed` / `error` / `timeout`.
-3. **Freshness** — a check whose recorded input hash no longer matches
+4. **Freshness** — a check whose recorded input hash no longer matches
    the files it checked, or that ran with other tools, is stale and blocks until re-run (see *Gates and
    staleness* above). Content hashes, not mtimes, so `git checkout` or a
    fresh clone does not invalidate a result.
-4. **Questions** — every question is settled, and `requirements.md` cites
+5. **Questions** — every question is settled, and `requirements.md` cites
    every answered one.
-5. **Mapping** — each row of `mapping.md` is resolved on both sides. The
+6. **Mapping** — each row of `mapping.md` is resolved on both sides. The
    left column (`tla/model.tla::Inv`) must name a file inside the spec
    directory, and the symbol after `::` must appear in it outside comments. The right column
-   (`src/ledger.js:42`) must name a file relative to the project root that
-   is not part of the specification itself (`dafny/out/` is code), and
-   the line number, if given, must be within it. Unfilled template cells
+   (`src/ledger.js:42` or `src/ledger.js::withdraw`) must name a place in a
+   file relative to the project root that is not part of the specification
+   itself (`dafny/out/` is code). A file alone is not enough: the line must
+   have a letter or digit on it, or the symbol must occur in the file, comments
+   included. Unfilled template cells
    like `(file:lineno)` count as blockers. Every operation of the contract
    needs a row.
-6. **Unchanged since closing** — closing a spec records a hash of every file
+7. **Unchanged since closing** — closing a spec records a hash of every file
    in the right column (`checks.validation.code_hashes`) and of
    `requirements.md`, the TLA+ files and the Dafny files you write
    (`spec_hashes`). If one of them changes later, or a file joins or leaves
@@ -217,7 +228,9 @@ families of check and writes `validation-report.md`:
 
 What stays a judgement of yours, because no check here can make it: whether a
 row is true, whether the code it cites relies on files no row mentions, and
-whether every requirement is covered by the model and the mapping.
+whether every requirement is covered by the model and the mapping. A row can
+point at a real line that has nothing to do with the spec, and a requirement can
+be filled in with nonsense.
 
 Findings land on `manifest.yaml.blockers`; `current_phase` only becomes
 `validate` when that list is empty. The command exits 1 when blocked. A spec

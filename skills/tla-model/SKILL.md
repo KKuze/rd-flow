@@ -8,7 +8,7 @@ description: Author the TLA+ abstract behavioural spec for an rd-flow workspace.
 ## When to invoke
 
 - Current phase is `tla-model`.
-- `requirements.md` has no `(fill in)` placeholders.
+- `requirements.md` has no template lines left.
 
 ## Steps
 

@@ -13,6 +13,8 @@
 //   4  adds `checks.<check>.tools`, what a result was made with
 //      (provenance.js). A result from before has none and counts as stale; an
 //      rd-flow that does not know the field would accept outdated results.
+//      Also `checks.tla.answers`: how many questions had been answered when
+//      it ran (absent: none).
 //
 // Reads migrate in memory; the migrated form is persisted on the next write.
 // A manifest from a *newer* rd-flow is refused rather than silently
@@ -153,7 +155,7 @@ export function validateManifest(m) {
           p.push(`${at}.${n} must map file paths to 'sha256:<64 hex>'`);
         }
       }
-      for (const n of ['exit_code', 'duration_ms', 'distinct_states']) {
+      for (const n of ['exit_code', 'duration_ms', 'distinct_states', 'answers']) {
         if (c[n] !== undefined && c[n] !== null && !Number.isInteger(c[n])) p.push(`${at}.${n} must be an integer or null`);
       }
     }

@@ -78,3 +78,11 @@ export function writeCounterModel(p) {
   fs.mkdirSync(p.tla.dir, { recursive: true });
   for (const f of ['model.tla', 'model.cfg']) fs.copyFileSync(path.join(COUNTER, f), path.join(p.tla.dir, f));
 }
+
+// The documents a person writes, as short as `validate` accepts them.
+export function fillIn(p) {
+  fs.writeFileSync(p.brief, '# Brief\n\nA counter that several callers share.\n');
+  fs.writeFileSync(p.requirements, '# Requirements\n\n- F1. A caller can add one.\n- INV1. The counter never exceeds Max.\n');
+  fs.mkdirSync(p.implementation.dir, { recursive: true });
+  fs.writeFileSync(p.implementation.plan, '# Plan\n\nOne module with one function per operation.\n');
+}

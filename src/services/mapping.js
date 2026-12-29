@@ -118,13 +118,17 @@ function resolveArtefactRef(p, ref) {
   return { ok: true };
 }
 
-// `src/ledger.js:42` → a file relative to the project root, plus an optional
-// line number that must be within the file. It has to be code of this project,
-// so not the specification pointing at itself; Dafny's compiled output counts.
+// `src/ledger.js:42` or `src/ledger.js::deposit` → a file relative to the
+// project root, plus the place in it. A file alone is not enough: any file
+// would do. The line must have something on it, the symbol must occur. It has
+// to be code of this project, so not the specification pointing at itself;
+// Dafny's compiled output counts.
+//
+// Whether the place has anything to do with the spec is not checked here.
 function resolveCodeRef(projectRoot, p, ref) {
-  const m = /^(.*?):(\d+)$/.exec(ref);
-  const relPath = m ? m[1] : ref;
-  const line = m ? Number(m[2]) : null;
+  const [beforeSymbol, symbol] = splitRef(ref);
+  const m = symbol === null && /^(.*?):(\d+)$/.exec(ref);
+  const relPath = m ? m[1] : beforeSymbol;
   const abs = path.resolve(projectRoot, relPath);
   if (!isInside(projectRoot, abs)) return { ok: false, reason: `code location '${relPath}' is outside the project` };
   if (isInside(p.root, abs) && !isInside(p.dafny.outDir, abs)) {
@@ -133,13 +137,19 @@ function resolveCodeRef(projectRoot, p, ref) {
   if (!exists(abs) || !fs.statSync(abs).isFile()) {
     return { ok: false, reason: `code location '${relPath}' does not exist` };
   }
-  if (line !== null) {
-    const count = readFile(abs).split(/\r?\n/).length;
-    if (line < 1 || line > count) {
-      return { ok: false, reason: `code location '${ref}' points past end of file (${count} lines)` };
+  if (m) {
+    const lines = readFile(abs).split(/\r?\n/);
+    const line = Number(m[2]);
+    if (line < 1 || line > lines.length) {
+      return { ok: false, reason: `code location '${ref}' points past end of file (${lines.length} lines)` };
     }
+    if (!/[\p{L}\p{N}]/u.test(lines[line - 1])) return { ok: false, reason: `code location '${ref}' points at a line with nothing on it` };
+  } else if (!symbol) {
+    return { ok: false, reason: `code location '${ref}' names a whole file — say where in it, as \`${relPath}:<line>\` or \`${relPath}::<symbol>\`` };
+  } else if (!new RegExp(`(?<![\\p{L}\\p{N}_$])${escapeRe(symbol)}(?![\\p{L}\\p{N}_$])`, 'u').test(readFile(abs))) {
+    return { ok: false, reason: `symbol '${symbol}' not found in ${relPath}` };
   }
-  // Normalised, so `./src/a.js` and `src/a.js:3` are the same file.
+  // Normalised, so `./src/a.js:1` and `src/a.js:3` are the same file.
   return { ok: true, file: path.relative(projectRoot, abs).split(path.sep).join('/') };
 }
 

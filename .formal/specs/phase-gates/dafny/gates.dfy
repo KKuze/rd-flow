@@ -24,9 +24,10 @@ module Gates {
   // Content of the files under tla/, or of the Dafny sources.
   type Content = string
 
-  // What a run hashed; None = files it does not read. Content-addressed: two
-  // of these are equal iff the content is.
-  datatype Hash = Hash(tla: Option<Content>, dfy: Option<Content>)
+  // What a run was made with; None = what it does not depend on. The files are
+  // content-addressed: two hashes are equal iff the content is. `answers`: how
+  // many questions had been answered (F9).
+  datatype Hash = Hash(tla: Option<Content>, dfy: Option<Content>, answers: Option<nat>)
 
   // manifest.checks.<c>: verdict + input hash recorded at run *start*.
   datatype CheckRecord = CheckRecord(status: Status, inputsHash: Option<Hash>)
@@ -39,7 +40,8 @@ module Gates {
     build: CheckRecord,
     phase: Phase,            // manifest.current_phase
     overrides: seq<Phase>,   // manifest.overrides (phase entered with --force)
-    openQuestions: nat       // entries of manifest.questions with status 'open'
+    openQuestions: nat,      // entries of manifest.questions with status 'open'
+    answers: nat             // ... and with status 'answered'
   )
 
   function Passing(c: Check): Status {
@@ -58,10 +60,10 @@ module Gates {
 
   function CurrentInput(s: State, c: Check): Hash {
     match c
-    case Tla   => Hash(Some(s.tlaInput), None)
+    case Tla   => Hash(Some(s.tlaInput), None, Some(s.answers))
     // The contract it proves is derived from the TLA+ model.
-    case Dafny => Hash(Some(s.tlaInput), Some(s.dfyInput))
-    case Build => Hash(None, Some(s.dfyInput))
+    case Dafny => Hash(Some(s.tlaInput), Some(s.dfyInput), None)
+    case Build => Hash(None, Some(s.dfyInput), None)
   }
 
   function SetRec(s: State, c: Check, r: CheckRecord): State {
@@ -152,7 +154,7 @@ module Gates {
   }
 
   predicate GateOpen(s: State, p: Phase) {
-    (Gate(p) != {} ==> s.openQuestions == 0) &&
+    !Waiting(s, p) &&
     (Tla   in Gate(p) ==> CheckSatisfied(s, Tla)) &&
     (Dafny in Gate(p) ==> CheckSatisfied(s, Dafny)) &&
     (Build in Gate(p) ==> CheckSatisfied(s, Build))
@@ -181,13 +183,20 @@ module Gates {
     s.(tlaInput := tlaInput, dfyInput := dfyInput)
   }
 
-  // questions.add / questions.answer and withdraw. None = nothing to settle.
+  // questions.add / questions.answer (`answered`) and withdraw. None = nothing
+  // to settle.
   function Ask(s: State): State {
     s.(openQuestions := s.openQuestions + 1)
   }
 
-  function Settle(s: State): Option<State> {
-    if s.openQuestions == 0 then None else Some(s.(openQuestions := s.openQuestions - 1))
+  function Settle(s: State, answered: bool): Option<State> {
+    if s.openQuestions == 0 then None
+    else Some(s.(openQuestions := s.openQuestions - 1, answers := if answered then s.answers + 1 else s.answers))
+  }
+
+  // A question that is open and bears on phase `p`. --force does not pass it.
+  predicate Waiting(s: State, p: Phase) {
+    Gate(p) != {} && s.openQuestions > 0
   }
 
   // enforceGate + set phase: `tla scaffold`, `dafny scaffold`,
@@ -196,14 +205,14 @@ module Gates {
   function Enter(s: State, p: Phase, force: bool): Option<State> {
     if p == Validate then None
     else if GateOpen(s, p) then Some(s.(phase := p))
-    else if force then Some(s.(phase := p, overrides := s.overrides + [p]))
+    else if force && !Waiting(s, p) then Some(s.(phase := p, overrides := s.overrides + [p]))
     else None
   }
 
   // `dafny build [--force]` start: enforceGate("dafny-build"); phase unchanged.
   function StartBuild(s: State, force: bool): Option<State> {
     if GateOpen(s, DafnyBuild) then Some(s)
-    else if force then Some(s.(overrides := s.overrides + [DafnyBuild]))
+    else if force && !Waiting(s, DafnyBuild) then Some(s.(overrides := s.overrides + [DafnyBuild]))
     else None
   }
 
@@ -284,11 +293,11 @@ module Gates {
 
   // --- INV5 OpenQuestionCloses
 
-  lemma OpenQuestionCloses(s: State, p: Phase)
+  lemma OpenQuestionCloses(s: State, p: Phase, force: bool)
     requires s.openQuestions > 0
     requires p in {DafnyRefine, DafnyProve, DafnyBuild, Implement, Validate}
     ensures !GateOpen(s, p)
-    ensures Enter(s, p, false).None? && ValidateSpec(s).None? && StartBuild(s, false).None?
+    ensures Enter(s, p, force).None? && ValidateSpec(s).None? && StartBuild(s, force).None?
   {}
 
   lemma OpenQuestionNeverAdvances(s: State, c: Check, verdict: Status, snapshot: Hash)
@@ -296,14 +305,33 @@ module Gates {
     ensures Finish(s, c, verdict, snapshot).phase == s.phase
   {}
 
-  // Asking and settling change neither a verdict nor the phase: the checks
-  // that were fresh still are, so answers alone never call for a new run.
-  lemma QuestionsKeepTheRest(s: State, c: Check)
+  // --- INV6 AnswerNeedsNewCheck
+
+  // What TLC says about the model from before an answer opens no gate, whether
+  // it was recorded then or arrives later.
+  lemma AnswerNeedsNewCheck(s: State, verdict: Status, p: Phase)
+    requires s.openQuestions > 0 && Gate(p) != {}
+    ensures var s' := Settle(s, true).value;
+      (Rec(s, Tla).inputsHash == Some(CurrentInput(s, Tla)) ==> !Fresh(s', Tla) && !GateOpen(s', p)) &&
+      !GateOpen(Finish(s', Tla, verdict, CurrentInput(s, Tla)), p) &&
+      Finish(s', Tla, verdict, CurrentInput(s, Tla)).phase == s.phase
+  {}
+
+  // An older result does not come back with a later answer either.
+  lemma AnswersOnlyGrow(s: State, answered: bool)
+    ensures Ask(s).answers == s.answers
+    ensures Settle(s, answered).Some? ==> Settle(s, answered).value.answers >= s.answers
+  {}
+
+  // Apart from that, asking and settling change neither a verdict nor the
+  // phase. A proof stays: it is about the model, which has to be checked again.
+  lemma QuestionsKeepTheRest(s: State, c: Check, answered: bool)
     ensures Fresh(Ask(s), c) <==> Fresh(s, c)
     ensures Ask(s).phase == s.phase && Ask(s).overrides == s.overrides
-    ensures Settle(s).Some? ==> (Fresh(Settle(s).value, c) <==> Fresh(s, c)) &&
-      Settle(s).value.phase == s.phase && Settle(s).value.overrides == s.overrides
-    ensures Settle(Ask(s)) == Some(s)
+    ensures Settle(s, answered).Some? ==>
+      (c != Tla || !answered ==> (Fresh(Settle(s, answered).value, c) <==> Fresh(s, c))) &&
+      Settle(s, answered).value.phase == s.phase && Settle(s, answered).value.overrides == s.overrides
+    ensures Settle(Ask(s), false) == Some(s)
   {}
 
   // A Dafny result does not outlive the model its contract came from.

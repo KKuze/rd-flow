@@ -7,7 +7,9 @@
 // (provenance.js).
 //
 // An open question about the requirements (questions.js) closes the same
-// gates: a proof about a guessed reading is not worth having.
+// gates: a proof about a guessed reading is not worth having. An answer makes
+// the TLA+ result stale, whatever the files say: the model was checked before
+// the answer, so somebody has to look at it again.
 //
 // Gates are enforced on transitions that move the spec forward (scaffolds,
 // `dafny build`, `advance`). Running a check is always allowed.
@@ -82,8 +84,12 @@ export function inputsHash(projectRoot, name, check) {
 
 // What every check records about where its result comes from. Take it *before*
 // running, so an edit during a long check can't be credited.
-export function origin(projectRoot, name, check) {
-  return { inputs_hash: inputsHash(projectRoot, name, check), tools: madeWith(projectRoot, check) };
+export function origin(projectRoot, name, check, manifest) {
+  return {
+    inputs_hash: inputsHash(projectRoot, name, check),
+    tools: madeWith(projectRoot, check),
+    ...(check === 'tla' && { answers: answeredQuestions(manifest) }),
+  };
 }
 
 // Per-check view: recorded status plus whether it still counts, and if not, why.
@@ -94,7 +100,10 @@ export function freshness(projectRoot, name, manifest) {
     const status = c.status || 'pending';
     // A run without a recorded hash (pre-integrity manifest) is treated as stale.
     const inputs = c.inputs_hash === inputsHash(projectRoot, name, check) ? null : 'inputs changed since it ran';
-    const why = status === 'pending' ? null : inputs ?? outdatedTools(projectRoot, check, c.tools);
+    // Once settled a question stays so, and they are never removed: the same
+    // number means the same answers.
+    const answers = check !== 'tla' || (c.answers ?? 0) === answeredQuestions(manifest) ? null : 'a question was answered since it ran';
+    const why = status === 'pending' ? null : inputs ?? answers ?? outdatedTools(projectRoot, check, c.tools);
     out[check] = {
       status,
       passing: status === PASSING[check],
@@ -108,6 +117,10 @@ export function freshness(projectRoot, name, manifest) {
 // Ids of the questions still waiting for an answer.
 export function openQuestions(manifest) {
   return (manifest?.questions ?? []).filter((q) => q.status === 'open').map((q) => q.id);
+}
+
+function answeredQuestions(manifest) {
+  return (manifest?.questions ?? []).filter((q) => q.status === 'answered').length;
 }
 
 export function evaluateGate(projectRoot, name, phase, manifest) {
@@ -124,8 +137,9 @@ export function evaluateGate(projectRoot, name, phase, manifest) {
   return { phase, ok: unmet.length === 0, required, unmet };
 }
 
-// Throws unless the gate is open or `force` is set. When forced past an
-// unmet gate, the caller must record the override (see recordOverride).
+// Throws unless the gate is open or `force` is set. `force` stands for the
+// checks only: a question can be answered or withdrawn, but not passed by.
+// When forced past an unmet gate, the caller must record the override (see recordOverride).
 // `validate` is never entered this way, forced or not: being in it claims
 // that validate.js found nothing left to resolve.
 export function enforceGate(projectRoot, name, phase, manifest, { force = false } = {}) {
@@ -134,11 +148,14 @@ export function enforceGate(projectRoot, name, phase, manifest, { force = false 
   }
   const gate = evaluateGate(projectRoot, name, phase, manifest);
   if (gate.ok) return { ...gate, overridden: false };
-  if (!force) {
+  const asking = phase in GATES && openQuestions(manifest).length > 0;
+  if (!force || asking) {
     throw new Error(
       `gate for '${phase}' not satisfied for spec '${name}':\n` +
       gate.unmet.map((u) => `  - ${u}`).join('\n') +
-      `\nre-run the failing check(s) or get the open questions answered, or pass --force to override (recorded in manifest.overrides)`,
+      (asking
+        ? '\nget the open questions answered (or withdraw them); --force does not pass them'
+        : '\nre-run the failing check(s), or pass --force to override (recorded in manifest.overrides)'),
     );
   }
   return { ...gate, overridden: true };
