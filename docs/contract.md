@@ -130,8 +130,19 @@ those that only steer the proof search (so no `{:axiom}`, `{:extern}`,
 `{:verify false}`), or an `include` from outside `dafny/`. For attributes this
 is a list of what is allowed: one rd-flow does not know is refused.
 
-Dafny warns about a lemma or method without a body, and a warning fails the
-run. The declarations for which it does not are refused: `abstract` and
-`replaceable` modules, and iterators. So are control characters such as a
+Every method, function, predicate, lemma and constructor needs a body. Dafny
+believes the signature of one without, and warns only if it has an `ensures`:
+a method that returns a value of an empty type proves anything after its call,
+without a warning. This also refuses a trait member that has no body. rd-flow
+finds the body without parsing Dafny completely. Where it cannot tell, it
+refuses; in practice that is a last clause ending in a type with parameters
+(`x is set<int>`), or one with a `match` without braces. Put parentheses
+around that expression.
+
+Other things left out are left to Dafny: it warns about a loop or `forall`
+statement without a body, and a warning fails the run; it rejects a constant
+or field without a value if its type may be empty. `abstract` and `replaceable`
+modules and iterators are refused, because they hold declarations Dafny
+believes as they stand. So are control characters such as a
 carriage return in the middle of a line, which Dafny may read differently from
 how the line looks.

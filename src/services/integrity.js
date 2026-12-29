@@ -3,7 +3,8 @@
 // Every check run records a hash of the files it consumed. A check result
 // only counts while those inputs are unchanged — edit `model.tla` after a
 // passing TLC run and the result becomes *stale*, which closes every gate
-// that depends on it.
+// that depends on it. The same holds for the tools that gave the result
+// (provenance.js).
 //
 // An open question about the requirements (questions.js) closes the same
 // gates: a proof about a guessed reading is not worth having.
@@ -15,6 +16,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { specPaths } from './paths.js';
+import { madeWith, outdatedTools } from './provenance.js';
 import { PHASE_ORDER } from '../workflow/phases.js';
 
 // Which files each check consumes: everything the tools could read, not a
@@ -78,20 +80,26 @@ export function inputsHash(projectRoot, name, check) {
   return hashFiles(files, p.root);
 }
 
-// Per-check view: recorded status plus whether its inputs have changed.
+// What every check records about where its result comes from. Take it *before*
+// running, so an edit during a long check can't be credited.
+export function origin(projectRoot, name, check) {
+  return { inputs_hash: inputsHash(projectRoot, name, check), tools: madeWith(projectRoot, check) };
+}
+
+// Per-check view: recorded status plus whether it still counts, and if not, why.
 export function freshness(projectRoot, name, manifest) {
   const out = {};
   for (const check of Object.keys(PASSING)) {
     const c = manifest?.checks?.[check] || {};
     const status = c.status || 'pending';
-    const recorded = c.inputs_hash || null;
-    const current = inputsHash(projectRoot, name, check);
-    const ran = status !== 'pending';
+    // A run without a recorded hash (pre-integrity manifest) is treated as stale.
+    const inputs = c.inputs_hash === inputsHash(projectRoot, name, check) ? null : 'inputs changed since it ran';
+    const why = status === 'pending' ? null : inputs ?? outdatedTools(projectRoot, check, c.tools);
     out[check] = {
       status,
       passing: status === PASSING[check],
-      // A run without a recorded hash (pre-integrity manifest) is treated as stale.
-      stale: ran && recorded !== current,
+      stale: why !== null,
+      ...(why && { why }),
     };
   }
   return out;
@@ -109,7 +117,7 @@ export function evaluateGate(projectRoot, name, phase, manifest) {
   for (const check of required) {
     const f = fr[check];
     if (!f.passing) unmet.push(`${check} is '${f.status}' (needs '${PASSING[check]}')`);
-    else if (f.stale) unmet.push(`${check} result is stale (inputs changed since last run)`);
+    else if (f.stale) unmet.push(`${check} result is stale (${f.why})`);
   }
   const open = phase in GATES ? openQuestions(manifest) : [];
   if (open.length) unmet.push(`waiting for an answer to ${open.join(', ')} (see \`rd-flow question list ${name}\`)`);
@@ -152,7 +160,7 @@ export function autoAdvance(projectRoot, name, manifest, target, nextAction, che
   // would also accept a check that never ran (found by the conformance test).
   if (own && !(own.passing && !own.stale)) {
     gate.ok = false;
-    gate.unmet = [...gate.unmet, `${check} result is not fresh (status '${own.status}'${own.stale ? ', inputs changed while it ran' : ''})`];
+    gate.unmet = [...gate.unmet, `${check} result is not fresh (status '${own.status}'${own.stale ? `, ${own.why}` : ''})`];
   }
   // Forward only (phase-gates finding D2): re-running TLC while in
   // `implement` must not drop the spec back to `dafny-refine`.

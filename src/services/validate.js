@@ -97,8 +97,8 @@ function checkArtefacts(p) {
 }
 
 // The mechanical gates, evaluated against integrity.freshness(): a check
-// counts only if its verdict is passing *and* its recorded input hash still
-// matches the files on disk. `skipped` / `error` / `timeout` never count —
+// counts only if its verdict is passing *and* its inputs and the tools that
+// gave it are still the same. `skipped` / `error` / `timeout` never count —
 // per docs/workflow.md they mean "phase incomplete".
 function checkGates(projectRoot, m) {
   const out = [];
@@ -112,7 +112,7 @@ function checkGates(projectRoot, m) {
     if (!f.passing) {
       out.push(blocker(`${label} is '${f.status}' (expected '${PASSING[key]}') — run \`${command}\``));
     } else if (f.stale) {
-      out.push(blocker(`${label} is stale (inputs changed since it ran) — re-run \`${command}\``));
+      out.push(blocker(`${label} is stale (${f.why}) — re-run \`${command}\``));
     }
   }
 
@@ -123,7 +123,7 @@ function checkGates(projectRoot, m) {
   if (['failed', 'error', 'timeout'].includes(build.status)) {
     out.push(blocker(`Dafny build ${build.status} for target '${target}' — fix or re-run without building`));
   } else if (build.passing && build.stale) {
-    out.push(note(`Dafny build output for '${target}' is stale (the Dafny files changed since build)`));
+    out.push(note(`Dafny build output for '${target}' is stale (${build.why})`));
   } else if (!build.passing) {
     out.push(note('Dafny build not run (optional phase)'));
   }

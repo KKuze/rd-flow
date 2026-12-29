@@ -73,7 +73,10 @@ for (const [what, [from, to], status] of [
   ['a redefined predicate', [/$/, '\nmodule Model { }\n'], 'error'],
   ['assume', ['return TLA.Done(State(pre.n + 1, c));', 'assume {:axiom} false;\n    return TLA.Done(pre);'], 'failed'],
   ['an axiom', ['return TLA.Done(State(pre.n + 1, c));', 'Trust(); return TLA.Done(pre);\n  }\n  lemma {:axiom} Trust() ensures false\n  method Unused() {'], 'failed'],
-  ['a lemma without a proof', ['return TLA.Done(State(pre.n + 1, c));', 'Trust(); return TLA.Done(pre);\n  }\n  lemma Trust() ensures false\n  method Unused() {'], 'error'],
+  ['a lemma without a proof', ['return TLA.Done(State(pre.n + 1, c));', 'Trust(); return TLA.Done(pre);\n  }\n  lemma Trust() ensures false\n  method Unused() {'], 'failed'],
+  // Dafny gives no warning for these: nothing is stated but the result type.
+  ['a method without a body whose result cannot exist', ['return TLA.Done(State(pre.n + 1, c));', 'var x := Trust(); return TLA.Done(pre);\n  }\n  type Never = n: int | false witness *\n  method Trust() returns (n: Never)\n  method Unused() {'], 'failed'],
+  ['a ghost function without a body whose result cannot exist', ['return TLA.Done(State(pre.n + 1, c));', 'ghost var x := Trust(); return TLA.Done(pre);\n  }\n  type Never = n: int | false witness *\n  ghost function Trust(): Never\n  method Unused() {'], 'failed'],
 ]) {
   test(`${what} does not pass`, () => {
     fs.writeFileSync(p.dafny.spec, GOOD.replace(from, () => to));

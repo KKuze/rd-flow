@@ -74,7 +74,9 @@ stop there. The report and `manifest.yaml` are written either way.
 Each run records the exit code, duration, and a SHA-256 of its input files in
 `manifest.yaml`: every `.tla` / `.cfg` in `tla/` for TLA+; those and every
 `.dfy` in `dafny/` for `dafny verify`, whose contract comes from the model; the
-`.dfy` files for `dafny build`.
+`.dfy` files for `dafny build`. It also records what gave the result
+(`checks.<check>.tools`): a hash of the rd-flow sources that decide the check,
+and the versions of the TLA+ tools and Dafny.
 
 ### Questions about the requirements
 
@@ -112,8 +114,13 @@ follow the answer beyond what the invariants say.
 
 A check result only counts while its inputs are unchanged. Editing
 `model.tla` after a passing run makes the TLA+ result **stale**, and the Dafny
-result with it.
-`rd-flow status <name>` reports `checks.<check>.stale` live; `status.md`
+result with it. So does a change of the tools: after an update of rd-flow that
+touches how a check decides, or of TLC or Dafny, earlier results are stale until
+the check is run again. A pass given by a version with a hole in it does not
+outlive the fix. Not noticed are a different Java, and tools found on `PATH`
+instead of `.formal/tools/`; where a tool is not installed, its version is not
+compared.
+`rd-flow status <name>` reports `checks.<check>.stale`, and why, live; `status.md`
 shows the staleness as of its last render.
 
 Forward transitions are gated:
@@ -142,9 +149,9 @@ rd-flow gate <name> [<phase>]   # prints JSON; exit 1 if closed (default phase: 
 
 ### manifest.yaml schema
 
-`manifest.yaml` carries `schema_version` (currently **3**) and is parsed
+`manifest.yaml` carries `schema_version` (currently **4**) and is parsed
 with a real YAML parser and validated on every read. Older manifests
-(version 2, or no `schema_version` at all) are migrated in
+(versions 2 and 3, or no `schema_version` at all) are migrated in
 memory and rewritten in the new form on the next update. A manifest from
 a newer rd-flow is refused instead of being downgraded. Hand edits are
 fine; a typo such as an unknown phase or status is reported with the
@@ -183,7 +190,7 @@ families of check and writes `validation-report.md`:
    `skipped`) blocks. `dafny_build` is optional: it blocks only when an
    attempted build ended `failed` / `error` / `timeout`.
 3. **Freshness** — a check whose recorded input hash no longer matches
-   the files it checked is stale and blocks until re-run (see *Gates and
+   the files it checked, or that ran with other tools, is stale and blocks until re-run (see *Gates and
    staleness* above). Content hashes, not mtimes, so `git checkout` or a
    fresh clone does not invalidate a result.
 4. **Questions** — every question is settled, and `requirements.md` cites

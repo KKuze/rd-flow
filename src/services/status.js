@@ -82,7 +82,7 @@ function renderStatusMd(projectRoot, name, m) {
     const c = m.checks?.[key];
     if (!c) continue;
     const target = key === 'dafny_build' && c.target ? ` [${c.target}]` : '';
-    const stale = fr[key].stale ? ' — **STALE** (inputs changed since last run)' : '';
+    const stale = fr[key].stale ? ` — **STALE** (${fr[key].why})` : '';
     lines.push(`- ${label}${target}: ${c.status}` + (c.last_run ? ` (last: ${c.last_run})` : '') + stale);
     if (c.summary) lines.push(`  - ${c.summary}`);
   }

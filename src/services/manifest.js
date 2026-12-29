@@ -10,6 +10,9 @@
 //      is `checks.tla.distinct_states`.
 //   3  adds `questions` (questions.js). An rd-flow that does not know them
 //      would open gates they close, so it must refuse the file.
+//   4  adds `checks.<check>.tools`, what a result was made with
+//      (provenance.js). A result from before has none and counts as stale; an
+//      rd-flow that does not know the field would accept outdated results.
 //
 // Reads migrate in memory; the migrated form is persisted on the next write.
 // A manifest from a *newer* rd-flow is refused rather than silently
@@ -18,7 +21,7 @@
 import YAML from 'yaml';
 import { PHASE_ORDER } from '../workflow/phases.js';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const CHECK_KEYS = ['tla', 'dafny', 'dafny_build', 'validation'];
 const ARTIFACT_KEYS = [
@@ -93,6 +96,7 @@ export function migrate(raw, source = 'manifest.yaml') {
   let m = structuredClone(raw);
   if (from < 2) m = v1toV2(m);
   if (from < 3) m = v2toV3(m);
+  if (from < 4) m.schema_version = 4;
   return { manifest: m, migratedFrom: from === SCHEMA_VERSION ? null : from };
 }
 
@@ -143,6 +147,7 @@ export function validateManifest(m) {
       if (c.inputs_hash !== undefined && c.inputs_hash !== null && !(isStr(c.inputs_hash) && HASH_RE.test(c.inputs_hash))) {
         p.push(`${at}.inputs_hash must be 'sha256:<64 hex>'`);
       }
+      if (c.tools !== undefined && !(isPlainObject(c.tools) && Object.values(c.tools).every(isStr))) p.push(`${at}.tools must map names to strings`);
       for (const n of ['code_hashes', 'spec_hashes']) {
         if (c[n] !== undefined && !(isPlainObject(c[n]) && Object.values(c[n]).every((h) => isStr(h) && HASH_RE.test(h)))) {
           p.push(`${at}.${n} must map file paths to 'sha256:<64 hex>'`);
