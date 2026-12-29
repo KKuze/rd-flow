@@ -11,7 +11,10 @@ Rules:
    a pass; treat the phase as incomplete until a real run lands.
 3. On a counter-example: copy a minimal version into the "Counter-example
    bank" section of `properties.md`, then decide *whether to fix the model
-   or the requirement* before re-running.
+   or the requirement* before re-running. If the model does what the
+   requirements literally say, the requirement is in doubt, and that is not
+   yours to decide: record the trace as the example of a question
+   (`rd-flow question add`). Do the same with an invariant you had to weaken.
 4. Bound the state space deliberately. A passing check at `MaxN = 2` is a
    weaker statement than `MaxN = 5`; document the bound used.
 

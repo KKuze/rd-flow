@@ -22,10 +22,15 @@ description: Build the implementation plan and code mapping from a verified rd-f
    `file:line` location; the header of `mapping.md` documents the exact
    reference format `rd-flow validate` expects.
 
+5. If the code has to decide something the spec does not say, stop and
+   record a question (`rd-flow question add <name> ...`) instead of deciding
+   it. Validation blocks until it is settled.
+
 ## Gates and `--force`
 
 rd-flow refuses to move a spec forward while a required check is not
-passing or is **stale** (its input files changed after the last run).
+passing or is **stale** (its input files changed after the last run), or
+while a question about the requirements is open.
 Never pass `--force` on your own initiative: ask the user first, and only
 after explaining which gate is closed. Overrides are recorded in
 `manifest.overrides`.

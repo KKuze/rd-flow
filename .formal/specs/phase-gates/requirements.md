@@ -21,6 +21,9 @@
 - F6. `validate` enters the `validate` phase only when its gate is open and
   no attempted build ended unsuccessfully.
 - F7. Nothing else enters the `validate` phase, not even with `--force`.
+- F8. Questions about the requirements can be asked and settled at any time.
+  While one is open, every gate of F3 is closed; ungated phases and running
+  checks are not affected.
 
 ## Non-functional requirements
 
@@ -39,6 +42,9 @@
   phase with the gate open, or an override for that phase is recorded.
 - INV4 `ClosedOnlyByValidate`. A spec in the `validate` phase got there
   through its open gate, never by an override.
+- INV5 `OpenQuestionCloses`, `NoEntryWhileAsking`. While a question is open,
+  every gate is closed, and no step enters a gated phase without a recorded
+  override.
 
 ## Liveness / progress (candidates for `[]<>` properties)
 
@@ -48,7 +54,7 @@
 
 ## Acceptance criteria
 
-- A1. TLC finds no violation of INV1–INV4 over the bounded model
+- A1. TLC finds no violation of INV1–INV5 over the bounded model
   (2 contents per file, all verdict classes, concurrent runs, forced
   overrides).
 - A2. Any violation TLC finds in the current code is either fixed in the

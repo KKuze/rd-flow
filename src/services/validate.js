@@ -17,9 +17,9 @@
 
 import path from 'node:path';
 import { specPaths } from './paths.js';
-import { exists, writeFileSafe } from '../utils/fs.js';
+import { exists, readFile, writeFileSafe } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
-import { freshness, PASSING } from './integrity.js';
+import { freshness, openQuestions, PASSING } from './integrity.js';
 import { changedSinceClosed, closingHashes, readMapping } from './mapping.js';
 
 export function runValidate(projectRoot, name, { advance = true, acceptCode = false } = {}) {
@@ -35,6 +35,7 @@ export function runValidate(projectRoot, name, { advance = true, acceptCode = fa
   const findings = [];
   findings.push(...checkArtefacts(p));
   findings.push(...checkGates(projectRoot, manifest));
+  findings.push(...checkQuestions(p, manifest));
   const { rows, problems } = readMapping(projectRoot, name);
   findings.push(...problems.map(blocker));
   // Taken before the verdict: an edit from here on counts as a later change.
@@ -126,6 +127,22 @@ function checkGates(projectRoot, m) {
   } else if (!build.passing) {
     out.push(note('Dafny build not run (optional phase)'));
   }
+  return out;
+}
+
+// Every question settled, and every answer carried into the requirements.
+// Citing the id is as far as this can check: whether the text says what the
+// answer said is a judgement.
+function checkQuestions(p, m) {
+  const out = openQuestions(m).map((id) => blocker(`${id} is waiting for an answer — see \`rd-flow question list ${m.spec}\``));
+  const requirements = exists(p.requirements) ? readFile(p.requirements) : '';
+  for (const q of m.questions) {
+    if (q.status === 'answered' && !new RegExp(`\\b${q.id}\\b`).test(requirements)) {
+      out.push(blocker(`requirements.md does not cite ${q.id} — write its answer there, with the id`));
+    }
+    if (q.status === 'withdrawn') out.push(note(`${q.id} was withdrawn without an answer: ${q.reason}`));
+  }
+  if (!m.questions.length) out.push(note('No question was asked about the requirements; rd-flow cannot tell whether one was missed'));
   return out;
 }
 

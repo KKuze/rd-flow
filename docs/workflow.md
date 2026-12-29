@@ -33,7 +33,7 @@ Produces a spec workspace with `brief.md`, `requirements.md`,
 
 | Phase          | Skill          | CLI                                              |
 | -------------- | -------------- | ------------------------------------------------ |
-| requirements   | `requirements` | (edit `requirements.md`)                         |
+| requirements   | `requirements` | (edit `requirements.md`), `rd-flow question add` |
 | tla-model      | `tla-model`    | `rd-flow tla scaffold <name>`                    |
 | tla-check      | `tla-check`    | `rd-flow tla check <name>`                       |
 | dafny-refine   | `dafny-refine` | `rd-flow dafny scaffold <name>`                  |
@@ -76,6 +76,38 @@ Each run records the exit code, duration, and a SHA-256 of its input files in
 `.dfy` in `dafny/` for `dafny verify`, whose contract comes from the model; the
 `.dfy` files for `dafny build`.
 
+### Questions about the requirements
+
+Where a request can be read in more than one way, the author records a
+question instead of picking a reading:
+
+```
+rd-flow question add approval \
+    --ask "May the same person approve again after the request was returned?" \
+    --example "Sato approves, it is returned and resubmitted, Sato approves" \
+    --option "Yes: the request is approved" \
+    --option "No: another person has to approve" --recommend 2
+rd-flow question list approval
+rd-flow question answer approval Q1 --text "No, another person" --by accounting
+rd-flow question withdraw approval Q2 --reason "same as Q1"
+```
+
+- The example and at least two options are required, so that the person who
+  decides can do so without reading the model.
+- While a question is open, every gate from `dafny-refine` on is closed and
+  `validate` is blocked. Writing and checking the TLA+ model stays possible: a
+  counter-example is often the best example for a question.
+- A settled question cannot be changed. If the decision changes, add a new one.
+- `validate` also blocks until `requirements.md` cites the id of every
+  answered question, and lists withdrawn ones in its report.
+- Questions are kept in `manifest.yaml` and shown in `status.md`. `--by` is
+  committed with them; a role is enough.
+
+What this does not do: rd-flow cannot notice an ambiguity that nobody asked
+about (`validate` notes when a spec has no question at all), cannot tell
+whether an answer came from a person, and does not check that model and code
+follow the answer beyond what the invariants say.
+
 ### Gates and staleness
 
 A check result only counts while its inputs are unchanged. Editing
@@ -90,6 +122,8 @@ Forward transitions are gated:
 | ------------------------------------------ | ------------------------------ |
 | `dafny-refine`, `dafny-prove`              | TLA+                           |
 | `dafny-build`, `implement`, `validate`     | TLA+ and Dafny                 |
+
+All of them also need every question to be settled.
 
 `validate` is entered by `rd-flow validate` only. `advance` refuses it, also
 with `--force`.
@@ -108,9 +142,9 @@ rd-flow gate <name> [<phase>]   # prints JSON; exit 1 if closed (default phase: 
 
 ### manifest.yaml schema
 
-`manifest.yaml` carries `schema_version` (currently **2**) and is parsed
+`manifest.yaml` carries `schema_version` (currently **3**) and is parsed
 with a real YAML parser and validated on every read. Older manifests
-(no `schema_version`, written by rd-flow before stage 2) are migrated in
+(version 2, or no `schema_version` at all) are migrated in
 memory and rewritten in the new form on the next update. A manifest from
 a newer rd-flow is refused instead of being downgraded. Hand edits are
 fine; a typo such as an unknown phase or status is reported with the
@@ -137,7 +171,7 @@ Override per run with `--timeout <sec>` on `tla check`, `dafny verify`, and
 rd-flow validate <name>
 ```
 
-Validation is the only phase that *refuses* to advance. It runs five
+Validation is the only phase that *refuses* to advance. It runs six
 families of check and writes `validation-report.md`:
 
 1. **Artefact presence** — every phase before `validate` left its file
@@ -152,7 +186,9 @@ families of check and writes `validation-report.md`:
    the files it checked is stale and blocks until re-run (see *Gates and
    staleness* above). Content hashes, not mtimes, so `git checkout` or a
    fresh clone does not invalidate a result.
-4. **Mapping** — each row of `mapping.md` is resolved on both sides. The
+4. **Questions** — every question is settled, and `requirements.md` cites
+   every answered one.
+5. **Mapping** — each row of `mapping.md` is resolved on both sides. The
    left column (`tla/model.tla::Inv`) must name a file inside the spec
    directory, and the symbol after `::` must appear in it outside comments. The right column
    (`src/ledger.js:42`) must name a file relative to the project root that
@@ -160,7 +196,7 @@ families of check and writes `validation-report.md`:
    the line number, if given, must be within it. Unfilled template cells
    like `(file:lineno)` count as blockers. Every operation of the contract
    needs a row.
-5. **Unchanged since closing** — closing a spec records a hash of every file
+6. **Unchanged since closing** — closing a spec records a hash of every file
    in the right column (`checks.validation.code_hashes`) and of
    `requirements.md`, the TLA+ files and the Dafny files you write
    (`spec_hashes`). If one of them changes later, or a file joins or leaves

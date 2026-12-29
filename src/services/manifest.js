@@ -8,6 +8,8 @@
 //      `checks.validation.code_hashes` and `.spec_hashes` are optional
 //      (absent until a spec is closed by an rd-flow that records them), as
 //      is `checks.tla.distinct_states`.
+//   3  adds `questions` (questions.js). An rd-flow that does not know them
+//      would open gates they close, so it must refuse the file.
 //
 // Reads migrate in memory; the migrated form is persisted on the next write.
 // A manifest from a *newer* rd-flow is refused rather than silently
@@ -16,7 +18,7 @@
 import YAML from 'yaml';
 import { PHASE_ORDER } from '../workflow/phases.js';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const CHECK_KEYS = ['tla', 'dafny', 'dafny_build', 'validation'];
 const ARTIFACT_KEYS = [
@@ -26,6 +28,7 @@ const ARTIFACT_KEYS = [
 const STATUSES = new Set([
   'pending', 'passed', 'verified', 'built', 'failed', 'error', 'timeout', 'skipped', 'blocked',
 ]);
+const QUESTION_STATUSES = ['open', 'answered', 'withdrawn'];
 const HASH_RE = /^sha256:[0-9a-f]{64}$/;
 
 export function initialManifest(name) {
@@ -38,9 +41,10 @@ export function initialManifest(name) {
     current_phase: 'discovery',
     artifacts: Object.fromEntries(ARTIFACT_KEYS.map((k) => [k, 'pending'])),
     checks: Object.fromEntries(CHECK_KEYS.map((k) => [k, emptyCheck(k)])),
+    questions: [],
     blockers: [],
     overrides: [],
-    next_action: 'Fill in requirements.md, then run `rd-flow tla scaffold`.',
+    next_action: 'Fill in requirements.md, ask what it leaves open (`rd-flow question add`), then run `rd-flow tla scaffold`.',
   };
 }
 
@@ -88,6 +92,7 @@ export function migrate(raw, source = 'manifest.yaml') {
   }
   let m = structuredClone(raw);
   if (from < 2) m = v1toV2(m);
+  if (from < 3) m = v2toV3(m);
   return { manifest: m, migratedFrom: from === SCHEMA_VERSION ? null : from };
 }
 
@@ -99,6 +104,12 @@ function v1toV2(m) {
   if (!Array.isArray(m.overrides)) m.overrides = [];
   if (typeof m.next_action !== 'string') m.next_action = '';
   m.schema_version = 2;
+  return m;
+}
+
+function v2toV3(m) {
+  m.questions = [];
+  m.schema_version = 3;
   return m;
 }
 
@@ -142,10 +153,27 @@ export function validateManifest(m) {
       }
     }
   }
+  if (!Array.isArray(m.questions)) p.push('questions must be a list');
+  else m.questions.forEach((q, i) => p.push(...questionProblems(q, i)));
   for (const k of ['blockers', 'overrides']) {
     if (!Array.isArray(m[k]) || !m[k].every(isStr)) p.push(`${k} must be a list of strings`);
   }
   if (!isStr(m.next_action)) p.push('next_action must be a string');
+  return p;
+}
+
+// Strict about what decides whether a gate opens: a status with a typo must
+// not count as settled, nor an answer that is not there.
+function questionProblems(q, i) {
+  const at = `questions[${i}]`;
+  if (!isPlainObject(q)) return [`${at} must be a mapping`];
+  const p = [];
+  const filled = (v) => typeof v === 'string' && v.trim() !== '';
+  if (q.id !== `Q${i + 1}`) p.push(`${at}.id must be 'Q${i + 1}' (questions are numbered in order and never removed)`);
+  if (!QUESTION_STATUSES.includes(q.status)) p.push(`${at}.status '${q.status}' is not one of: ${QUESTION_STATUSES.join(', ')}`);
+  const needed = ['question', 'example', ...(q.status === 'answered' ? ['answer', 'answered_by'] : []), ...(q.status === 'withdrawn' ? ['reason'] : [])];
+  for (const k of needed) if (!filled(q[k])) p.push(`${at}.${k} must be a non-empty string`);
+  if (!Array.isArray(q.options) || q.options.length < 2 || !q.options.every(filled)) p.push(`${at}.options must list at least two options`);
   return p;
 }
 

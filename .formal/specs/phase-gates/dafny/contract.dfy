@@ -31,6 +31,26 @@ module RdFlowContract {
     outcome := PhaseGates.Edit(consts, pre, f, v);
   }
 
+  // Ask
+  method Ask(consts: Model.Constants, pre: Model.State) returns (outcome: TLA.Outcome<Model.State>)
+    requires Model.Assumptions(consts)
+    requires Model.Invariant(consts, pre)
+    ensures outcome.Done? ==> Model.Ask(consts, pre, outcome.state)
+    ensures outcome.Refused? ==> !(exists next: Model.State :: Model.Ask(consts, pre, next))
+  {
+    outcome := PhaseGates.Ask(consts, pre);
+  }
+
+  // Settle(left)
+  method Settle(consts: Model.Constants, pre: Model.State, left: bool) returns (outcome: TLA.Outcome<Model.State>)
+    requires Model.Assumptions(consts)
+    requires Model.Invariant(consts, pre)
+    ensures outcome.Done? ==> (left in {false, true}) && Model.Settle(consts, pre, outcome.state, left)
+    ensures outcome.Refused? ==> !((left in {false, true}) && exists next: Model.State :: Model.Settle(consts, pre, next, left))
+  {
+    outcome := PhaseGates.Settle(consts, pre, left);
+  }
+
   // StartCheck(c)
   method StartCheck(consts: Model.Constants, pre: Model.State, c: string) returns (outcome: TLA.Outcome<Model.State>)
     requires Model.Assumptions(consts)

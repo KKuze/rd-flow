@@ -25,6 +25,9 @@ Rules:
 5. Capture any remaining gaps as `blockers` on the manifest rather than
    silently closing the spec. Fix the blocker; `rd-flow advance`
    cannot close a spec.
+6. An open question is a blocker, and so is an answered one that
+   `requirements.md` does not cite. Confirm by eye that the text, the model
+   and the code follow the answer; the command only looks for the id.
 
 Mapping row conventions the validator relies on:
 

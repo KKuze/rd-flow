@@ -80,7 +80,7 @@ module PhaseGates {
   {
     G.State(s.content["tla"].name, s.content["dfy"].name,
             Record(consts, s, "tla"), Record(consts, s, "dafny"), Record(consts, s, "build"),
-            PhaseOf(s.phase), [])
+            PhaseOf(s.phase), [], if s.asking then 1 else 0)
   }
 
   function Snap(consts: Constants, s: State, c: string): map<string, TLA.ModelValue>
@@ -225,7 +225,8 @@ module PhaseGates {
     G.CheckSatisfiedIsFresh(a, G.Tla);
     G.CheckSatisfiedIsFresh(a, G.Dafny);
     NamesDiffer();
-    assert GateOpen(consts, s, p) <==> forall c :: c in Gate(consts, p) ==> Fresh(consts, s, c);
+    assert GateOpen(consts, s, p) <==>
+      (forall c :: c in Gate(consts, p) ==> Fresh(consts, s, c)) && (p in GatedPhases(consts) ==> !s.asking);
     if p in {"dafny-refine", "dafny-prove"} {
       assert Gate(consts, p) == {"tla"};
     } else if p in {"dafny-build", "implement", "validate"} {
@@ -233,6 +234,7 @@ module PhaseGates {
     } else {
       assert Gate(consts, p) == {};
     }
+    assert p in GatedPhases(consts) <==> G.Gate(PhaseOf(p)) != {};
   }
 
   // ------------------------------------------------------------------ operations
@@ -250,7 +252,7 @@ module PhaseGates {
     assert none == NoSnapshot(consts);
     post := State(map["tla" := v, "dfy" := v],
                   map["tla" := "pending", "dafny" := "pending", "build" := "pending"],
-                  nothing, nothing, nothing, "tla-model", "open");
+                  nothing, nothing, nothing, "tla-model", "open", false);
   }
 
   method Edit(consts: Constants, pre: State, f: string, v: TLA.ModelValue) returns (outcome: TLA.Outcome<State>)
@@ -271,6 +273,32 @@ module PhaseGates {
       return TLA.Refused;
     }
     return TLA.Done(pre.(content := pre.content[f := v]));
+  }
+
+  method Ask(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)
+    requires Assumptions(consts) && Invariant(consts, pre)
+    ensures outcome.Done? ==> Model.Ask(consts, pre, outcome.state)
+    ensures outcome.Refused? ==> !(true)
+  {
+    InvariantIsUsable(consts, pre);
+    var after := G.Ask(Abs(consts, pre));
+    return TLA.Done(pre.(asking := after.openQuestions > 0));
+  }
+
+  // The model only knows whether a question is open, so how many are is not
+  // in `pre`; `left` says whether others remain.
+  method Settle(consts: Constants, pre: State, left: bool) returns (outcome: TLA.Outcome<State>)
+    requires Assumptions(consts) && Invariant(consts, pre)
+    ensures outcome.Done? ==> Model.Settle(consts, pre, outcome.state, left)
+    ensures outcome.Refused? ==> !(pre.asking)
+  {
+    InvariantIsUsable(consts, pre);
+    var before := Abs(consts, pre).(openQuestions := if !pre.asking then 0 else if left then 2 else 1);
+    var after := G.Settle(before);
+    if after.None? {
+      return TLA.Refused;
+    }
+    return TLA.Done(pre.(asking := after.value.openQuestions > 0));
   }
 
   method StartCheck(consts: Constants, pre: State, c: string) returns (outcome: TLA.Outcome<State>)

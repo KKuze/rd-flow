@@ -67,7 +67,7 @@ afterEach(async () => {
 
 test('tools have names every client accepts, descriptions and closed schemas', async () => {
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 16);
+  assert.equal(tools.length, 20);
   for (const t of tools) {
     assert.match(t.name, /^[a-z_]{1,64}$/);
     assert.ok(t.description);
@@ -120,6 +120,19 @@ test('failed and skipped checks are ok: false and keep the gate closed', async (
   const skipped = await ok('tla_check', { name });
   assert.deepEqual([skipped.ok, skipped.status], [false, 'skipped']);
   assert.equal((await ok('workflow_gate', { name, phase: 'dafny-refine' })).ok, false);
+});
+
+test('a question closes the gate until it is answered', async () => {
+  await ok('workflow_init');
+  await ok('spec_create', { name });
+  const question = { name, question: 'Twice?', example: 'approve, return, approve', options: ['yes', 'no'] };
+  await refused('question_add', { ...question, options: ['yes', 'yes'] }, /two different options/);
+  assert.equal((await ok('question_add', { ...question, recommended: 2 })).id, 'Q1');
+  assert.equal((await ok('question_add', question)).id, 'Q2');
+  assert.match((await ok('workflow_gate', { name })).unmet.join(), /waiting for an answer to Q1, Q2/);
+  assert.equal((await ok('question_answer', { name, id: 'Q1', answer: 'no', by: 'owner' })).status, 'answered');
+  assert.equal((await ok('question_withdraw', { name, id: 'Q2', reason: 'duplicate' })).status, 'withdrawn');
+  assert.equal((await ok('question_list', { name })).open, 0);
 });
 
 test('names that would escape the specs directory are rejected', async () => {

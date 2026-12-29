@@ -23,6 +23,10 @@ description: Author the TLA+ abstract behavioural spec for an rd-flow workspace.
    English gloss.
 5. Configure `model.cfg` (constants, fairness) only as needed.
 
+6. A choice the requirements do not settle is a question for the user, not a
+   modelling decision: `rd-flow question add <name> ...` (see
+   `.formal/settings/rules/requirements.md`).
+
 ## Handoff
 
 Tell the user to invoke `tla-check`, or run `rd-flow tla check <name>`.

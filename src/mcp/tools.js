@@ -15,6 +15,7 @@ import * as tla from '../services/tla.js';
 import * as dafny from '../services/dafny.js';
 import * as impl from '../services/implementation.js';
 import * as validate from '../services/validate.js';
+import * as questions from '../services/questions.js';
 import * as tools from '../services/tools.js';
 import { PASSING } from '../services/integrity.js';
 import { PHASE_ORDER } from '../workflow/phases.js';
@@ -32,6 +33,7 @@ const FORCE_GATE = {
   type: 'boolean',
   description: 'Override a closed gate (recorded in manifest.overrides). Only when the user explicitly asked for it.',
 };
+const QUESTION_ID = { type: 'string', pattern: '^Q[1-9][0-9]*$', description: 'Question id, e.g. Q1.' };
 const TOOL = { type: 'string', enum: ['all', 'tla', 'dafny'], description: 'Default: all.' };
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false };
@@ -83,6 +85,47 @@ export const TOOLS = {
     annotations: READ_ONLY,
     run: (root) => ({ specs: workflow.specs(root) }),
   },
+  question_add: {
+    description: 'Record a question about a requirement that can be read in more than one way, instead of picking a reading. Gates from dafny-refine on stay closed until it is settled. Then show it to the user and wait.',
+    input: object(
+      {
+        name: NAME,
+        question: { type: 'string', minLength: 1, description: 'What has to be decided, in the language and terms of the user.' },
+        example: { type: 'string', minLength: 1, description: 'A concrete sequence of operations, with values, whose outcome depends on the answer.' },
+        options: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 2, description: 'The possible readings, each with the outcome it gives in the example.' },
+        recommended: { type: 'integer', minimum: 1, description: 'Number of the option you would pick, counted from 1.' },
+      },
+      ['name', 'question', 'example', 'options'],
+    ),
+    annotations: ADDITIVE,
+    run: (root, { name, ...q }) => questions.add(root, name, q),
+  },
+  question_list: {
+    description: 'Questions of a spec with their examples, options and answers. `open` counts those waiting for an answer.',
+    input: object({ name: NAME }, ['name']),
+    annotations: READ_ONLY,
+    run: (root, { name }) => questions.list(root, name),
+  },
+  question_answer: {
+    description: 'Record the answer the user gave to a question. Never answer on their behalf: a guess recorded here opens the gates.',
+    input: object(
+      {
+        name: NAME,
+        id: QUESTION_ID,
+        answer: { type: 'string', minLength: 1, description: 'What the user decided.' },
+        by: { type: 'string', minLength: 1, description: 'Who answered: a name or a role.' },
+      },
+      ['name', 'id', 'answer', 'by'],
+    ),
+    annotations: ADDITIVE,
+    run: (root, { name, id, answer, by }) => questions.answer(root, name, id, { answer, by }),
+  },
+  question_withdraw: {
+    description: 'Close a question that no longer needs an answer, e.g. a duplicate or one the requirements turned out to settle. Not a way around an unanswered one; the reason is listed in the validation report.',
+    input: object({ name: NAME, id: QUESTION_ID, reason: { type: 'string', minLength: 1 } }, ['name', 'id', 'reason']),
+    annotations: ADDITIVE,
+    run: (root, { name, id, reason }) => questions.withdraw(root, name, id, { reason }),
+  },
   tla_scaffold: {
     description: 'Write the TLA+ templates (model.tla, model.cfg, properties.md) for a spec. Existing files are kept.',
     input: object({ name: NAME }, ['name']),
@@ -128,7 +171,7 @@ export const TOOLS = {
     run: (root, { name, force }) => impl.scaffold(root, name, { force }),
   },
   validate_run: {
-    description: 'Check that every artefact exists, both checks are passing and fresh, mapping.md resolves and covers every contract operation, and neither the spec nor the mapped code has changed since the spec was last closed; write validation-report.md. Closes the spec only when `blockers` is empty.',
+    description: 'Check that every artefact exists, both checks are passing and fresh, every question is answered and its answer cited in requirements.md, mapping.md resolves and covers every contract operation, and neither the spec nor the mapped code has changed since the spec was last closed; write validation-report.md. Closes the spec only when `blockers` is empty.',
     input: object(
       {
         name: NAME,

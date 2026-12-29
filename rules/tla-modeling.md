@@ -26,6 +26,9 @@ Rules:
 9. Bind what the environment decides around the action
    (`\E r \in Results : Finish(r)`): it becomes a parameter that the
    implementation must handle for every value.
+10. Model what the requirements say, not what they probably mean. Where you
+   have to choose, record a question (`rd-flow question add`) and model the
+   reading you recommend until it is answered.
 
 Exit condition: `Inv` references each safety requirement by name, every
 liveness requirement has a TLA+ formula, and the model type-checks under

@@ -10,7 +10,9 @@ import * as tla from './services/tla.js';
 import * as dafny from './services/dafny.js';
 import * as impl from './services/implementation.js';
 import * as validate from './services/validate.js';
+import * as questions from './services/questions.js';
 import * as tools from './services/tools.js';
+import { renderQuestion } from './services/status.js';
 import { PASSING } from './services/integrity.js';
 import { info, warn, error } from './utils/log.js';
 
@@ -21,6 +23,11 @@ Usage:
   rd-flow spec new <name> [--title "..."] [--summary "..."]
   rd-flow spec list
   rd-flow status [<name>]
+  rd-flow question add <name> --ask "..." --example "..."
+                       --option "..." --option "..." [--recommend <n>]
+  rd-flow question list <name> [--json]
+  rd-flow question answer <name> <id> --text "..." --by <who>
+  rd-flow question withdraw <name> <id> --reason "..."
   rd-flow tla scaffold <name>
   rd-flow tla check <name> [--timeout <sec>]
   rd-flow dafny scaffold <name> [--force]
@@ -46,7 +53,12 @@ Phases: discovery | requirements | tla-model | tla-check |
 
 Gates: entering dafny-refine needs a fresh passing TLA+ check; entering
 dafny-build / implement / validate also needs a fresh Dafny verification.
+All of these also need every question of the spec to be settled.
 --force overrides a closed gate and records it in manifest.overrides.
+
+Where a requirement can be read in more than one way, \`question add\`
+records it with an example, and the person who owns the requirement decides.
+rd-flow cannot notice a question that nobody asked.
 
 Check verdicts: passed|verified|built, failed, error, timeout, skipped.
 Only the first group counts as success: with any other verdict \`tla check\`,
@@ -95,6 +107,33 @@ export async function run(argv) {
     case 'status': {
       const result = workflow.status(cwd, sub);
       process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+      return;
+    }
+    case 'question': {
+      const [name, ...flagArgs] = rest;
+      ensureName(name, `question ${sub}`);
+      if (sub === 'list') {
+        const r = questions.list(cwd, name);
+        if (parseFlags(flagArgs).json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+        else if (!r.questions.length) info('(no questions)');
+        else process.stdout.write(r.questions.flatMap(renderQuestion).join('\n') + '\n');
+        return;
+      }
+      if (sub === 'add') {
+        const opts = parseFlags(flagArgs);
+        const recommended = opts.recommend === undefined ? undefined : Number(opts.recommend);
+        const q = questions.add(cwd, name, { question: opts.ask, example: opts.example, options: opts.option, recommended });
+        info(`${q.id} recorded; gates from dafny-refine on stay closed until it is settled`);
+        return;
+      }
+      const [id, ...settleArgs] = flagArgs;
+      if (sub !== 'answer' && sub !== 'withdraw') throw new Error(`unknown subcommand: question ${sub}`);
+      if (!id || id.startsWith('--')) throw new Error(`question ${sub}: missing <id>, e.g. Q1`);
+      const opts = parseFlags(settleArgs);
+      const q = sub === 'answer'
+        ? questions.answer(cwd, name, id, { answer: opts.text, by: opts.by })
+        : questions.withdraw(cwd, name, id, { reason: opts.reason });
+      info(`${q.id} ${q.status}`);
       return;
     }
     case 'tla': {
@@ -267,7 +306,8 @@ function ensureName(name, ctx) {
 // Flags that are either there or not. `--force false` must not mean "force".
 const SWITCHES = new Set(['force', 'accept-code', 'no-advance', 'json', 'strict', 'skip-checksum']);
 const VALUED = new Set(['agent', 'title', 'summary', 'timeout', 'target', 'tool', 'tla-version', 'dafny-version',
-  'dafny-platform', 'sha256', 'project']);
+  'dafny-platform', 'sha256', 'project', 'ask', 'example', 'recommend', 'text', 'by', 'reason']);
+const REPEATED = new Set(['option']);
 
 function parseFlags(args) {
   const out = {};
@@ -279,6 +319,12 @@ function parseFlags(args) {
     if (SWITCHES.has(key)) {
       if (next !== undefined && !next.startsWith('--')) throw new Error(`--${key} takes no value (got '${next}'); leave the flag out to turn it off`);
       out[key] = true;
+      continue;
+    }
+    if (REPEATED.has(key)) {
+      if (next === undefined || next.startsWith('--')) throw new Error(`--${key} needs a value`);
+      (out[key] ??= []).push(next);
+      i++;
       continue;
     }
     if (!VALUED.has(key)) throw new Error(`unknown option: ${a}`);

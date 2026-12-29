@@ -20,6 +20,8 @@
     kept distinct because validate tolerates a skipped build.
   - Phase transitions, explicit (scaffold / advance / build start, gated,
     --force allowed) and automatic (a passing check moves the phase on).
+  - Questions about the requirements, reduced to whether any is open. Asking
+    and settling can happen at any time, also during a run.
 
   Dropping `open` from `move` in FinishCheck reproduces the code as of PR #5,
   where automatic transitions ignored the target phase's gate.
@@ -87,14 +89,17 @@ VARIABLES
     examined,  \* ghost: content the last completed run of c actually checked
     running,   \* running[c]: content snapshot of an in-flight run, or NoSnapshot
     phase,     \* manifest.current_phase
-    entry      \* ghost: how `phase` was entered: "open" | "forced" | "unchecked"
+    entry,     \* ghost: how `phase` was entered: "open" | "forced" | "unchecked"
+    asking     \* some entry of manifest.questions is open
 
-vars == <<content, status, hash, examined, running, phase, entry>>
+vars == <<content, status, hash, examined, running, phase, entry, asking>>
 
 \* F2, evaluated against arbitrary (status, hash) maps so actions can test
 \* the post-state before committing to it.
 FreshIn(st, h, c)   == st[c] = Passing[c] /\ h[c] = Snapshot(content, c)
-GateOpenIn(st, h, p) == \A c \in Gate(p) : FreshIn(st, h, c)
+GateOpenIn(st, h, p) ==
+    /\ \A c \in Gate(p) : FreshIn(st, h, c)
+    /\ p \in GatedPhases => ~asking   \* F8
 Fresh(c)    == FreshIn(status, hash, c)
 GateOpen(p) == GateOpenIn(status, hash, p)
 
@@ -106,6 +111,7 @@ TypeOK ==
     /\ running  \in [Checks -> Snapshots]
     /\ phase    \in Phases
     /\ entry    \in {"open", "forced", "unchecked"}
+    /\ asking   \in BOOLEAN
 
 Init ==
     /\ content  \in [Files -> Contents]
@@ -115,6 +121,7 @@ Init ==
     /\ running  = [c \in Checks |-> NoSnapshot]
     /\ phase    = "tla-model"
     /\ entry    = "open"
+    /\ asking   = FALSE
 
 -----------------------------------------------------------------------------
 \* Actions
@@ -123,21 +130,32 @@ Init ==
 Edit(f, v) ==
     /\ v # content[f]
     /\ content' = [content EXCEPT ![f] = v]
-    /\ UNCHANGED <<status, hash, examined, running, phase, entry>>
+    /\ UNCHANGED <<status, hash, examined, running, phase, entry, asking>>
+
+\* F8: `rd-flow question add`, also while others are open.
+Ask ==
+    /\ asking' = TRUE
+    /\ UNCHANGED <<content, status, hash, examined, running, phase, entry>>
+
+\* `rd-flow question answer` / `withdraw`; `left`: others are still open.
+Settle(left) ==
+    /\ asking
+    /\ asking' = left
+    /\ UNCHANGED <<content, status, hash, examined, running, phase, entry>>
 
 \* `rd-flow tla check` / `rd-flow dafny verify`: never gated. F1: inputs are
 \* hashed when the run starts.
 StartCheck(c) ==
     /\ running[c] = NoSnapshot
     /\ running' = [running EXCEPT ![c] = Snapshot(content, c)]
-    /\ UNCHANGED <<content, status, hash, examined, phase, entry>>
+    /\ UNCHANGED <<content, status, hash, examined, phase, entry, asking>>
 
 \* `rd-flow dafny build [--force]`: enforceGate("dafny-build") before the run.
 \* With --force the build also starts through a closed gate.
 StartBuild ==
     /\ running["build"] = NoSnapshot
     /\ running' = [running EXCEPT !["build"] = Snapshot(content, "build")]
-    /\ UNCHANGED <<content, status, hash, examined, phase, entry>>
+    /\ UNCHANGED <<content, status, hash, examined, phase, entry, asking>>
 
 \* Verdict v arrives; manifest records it with the *start* snapshot hash, then
 \* the code may move the phase forward automatically (F5).
@@ -162,7 +180,7 @@ FinishCheck(c, v) ==
                THEN /\ phase' = target
                     /\ entry' = IF open THEN "open" ELSE "unchecked"
                ELSE UNCHANGED <<phase, entry>>
-    /\ UNCHANGED content
+    /\ UNCHANGED <<content, asking>>
 
 \* F4: `tla scaffold`, `dafny scaffold`, `impl scaffold`, `advance <p>`.
 \* A closed gate is refused unless --force, which records an override.
@@ -170,7 +188,7 @@ FinishCheck(c, v) ==
 Enter(p) ==
     /\ phase' = p
     /\ entry' = IF GateOpen(p) THEN "open" ELSE "forced"
-    /\ UNCHANGED <<content, status, hash, examined, running>>
+    /\ UNCHANGED <<content, status, hash, examined, running, asking>>
 
 \* F6: `rd-flow validate`, the only way into this phase, closes the spec when its gate is open and no
 \* attempted build ended unsuccessfully ("skipped" / "pending" are tolerated).
@@ -179,10 +197,12 @@ Validate ==
     /\ status["build"] # "failed"
     /\ phase' = "validate"
     /\ entry' = "open"
-    /\ UNCHANGED <<content, status, hash, examined, running>>
+    /\ UNCHANGED <<content, status, hash, examined, running, asking>>
 
 Next ==
     \/ \E f \in Files, v \in Contents : Edit(f, v)
+    \/ Ask
+    \/ \E left \in BOOLEAN : Settle(left)
     \/ \E c \in {"tla", "dafny"} : StartCheck(c)
     \/ StartBuild
     \/ \E c \in Checks : \E v \in Verdicts(c) : FinishCheck(c, v)
@@ -192,7 +212,7 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
-\* Safety properties (requirements.md INV1–INV4)
+\* Safety properties (requirements.md INV1–INV5)
 
 \* INV1: a fresh check examined exactly the content currently on disk.
 NoCreditForUnseenContent ==
@@ -210,6 +230,15 @@ EntrySound ==
 \* INV4: a spec is closed only through its gate, never by an override.
 ClosedOnlyByValidate ==
     phase = "validate" => entry = "open"
+
+\* INV5: while a question is open, every gate is closed.
+OpenQuestionCloses ==
+    asking => \A p \in GatedPhases : ~GateOpen(p)
+
+\* INV5 as an action property: no step enters a gated phase then, unless
+\* forced. Covers automatic transitions and `validate` too.
+NoEntryWhileAsking ==
+    [][(asking /\ phase' # phase /\ phase' \in GatedPhases) => entry' = "forced"]_vars
 
 \* D1 (action property): a check that moves the phase on finishing is itself
 \* fresh afterwards — e.g. a build of an outdated spec.dfy never carries the
@@ -230,5 +259,6 @@ Inv ==
     /\ NonPassingNeverOpens
     /\ EntrySound
     /\ ClosedOnlyByValidate
+    /\ OpenQuestionCloses
 
 =============================================================================

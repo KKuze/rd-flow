@@ -5,8 +5,10 @@
 **English** | [日本語](README.ja.md)
 
 rd-flow (Refinement-Driven Flow) helps you find mistakes in the rules of a
-feature before you write its code. You describe the feature as a small set of
-states and operations, and two established tools check it:
+feature before you write its code. Where the request can be read in more than
+one way, it keeps a question open until someone decides. You describe the
+feature as a small set of states and operations, and two established tools
+check it:
 
 1. **TLA+** tries every sequence of operations within limits you choose, and
    shows you the steps that break a rule such as "the balance never goes below
@@ -16,7 +18,7 @@ states and operations, and two established tools check it:
 
 rd-flow is the command line tool around them. It installs both, translates the
 TLA+ model into what Dafny has to prove, refuses to go on while a check is
-failing or out of date, and tells you when the code or the specification
+failing or out of date or a question is open, and tells you when the code or the specification
 changed after you finished. It also installs instructions (skills) for Claude
 Code, so that an agent can do the steps with you.
 
@@ -250,22 +252,49 @@ Not checked:
   records that you matched it to the specification. Test it as usual, or
   generate code from the proved methods with `rd-flow dafny build`.
 - **That the model says what you meant.** A rule you did not write down is not
-  checked.
+  checked. [Questions](#when-the-request-is-ambiguous) help only with what
+  somebody thought to ask.
 - **The translation from TLA+ to Dafny itself.** It is compared with TLA+'s own
   results on every `dafny verify`. That is a test, not a proof.
 
 [docs/contract.md](docs/contract.md) has the details.
 
+## When the request is ambiguous
+
+"A withdrawal can be cancelled" does not say what happens to a withdrawal that
+is cancelled twice. Rather than guess, record a question. It needs an example
+that shows where the readings differ:
+
+```console
+$ rd-flow question add account --ask "What happens when a withdrawal is cancelled twice?" --example "Balance 100, withdraw 30, cancel, cancel again" --option "The second cancel is refused; the balance is 100" --option "Both count; the balance is 130" --recommend 1
+[rd-flow] Q1 recorded; gates from dafny-refine on stay closed until it is settled
+```
+
+You can go on writing and checking the TLA+ model, but no further, until the
+person who owns the requirement has decided:
+
+```console
+$ rd-flow question answer account Q1 --text "The second cancel is refused" --by accounting
+[rd-flow] Q1 answered
+```
+
+`validate` then makes sure that `requirements.md` cites `Q1`. The installed
+skills tell an agent to look for such questions, show them to you and wait.
+rd-flow cannot notice a question that nobody asked, and it cannot tell whether
+an answer really came from you.
+
 ## Everyday commands
 
 ```bash
 rd-flow status account      # where a specification stands, as JSON
+rd-flow question list account   # what was asked, and what was decided
 rd-flow gate account        # exit code 1 if it is not ready to implement
 rd-flow dafny build account --target py   # generate code (cs, java, go, js, py, cpp, rs)
 rd-flow help                # everything else
 ```
 
-- A step opens only when the checks before it have passed. Editing a checked
+- A step opens only when the checks before it have passed and no question is
+  open. Editing a checked
   file makes its result out of date until you run the check again.
 - `--force` skips that rule for one command and records that you did.
 - Checks and `validate` exit with 1 unless they succeed, so they work in CI. A
