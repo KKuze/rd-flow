@@ -3,7 +3,7 @@ import { writeRendered } from './templates.js';
 import { ensureDir } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
 import { contractOperations } from './contract.js';
-import { enforceGate, recordOverride } from './integrity.js';
+import { enforceGate, moveForward, recordOverride } from './integrity.js';
 
 export function scaffold(projectRoot, name, { force = false } = {}) {
   const manifest = readManifest(projectRoot, name);
@@ -16,14 +16,13 @@ export function scaffold(projectRoot, name, { force = false } = {}) {
     spec_name: name,
     operation_rows: contractOperations(p).map((op) => `| \`dafny/spec.dfy::${op}\` | (file:lineno) |       |`).join('\n'),
   };
-  writeRendered(p.implementation.plan, 'implementation/plan.md', vars);
-  writeRendered(p.implementation.mapping, 'implementation/mapping.md', vars);
+  const plan = writeRendered(projectRoot, p.implementation.plan, 'implementation/plan.md', vars);
+  writeRendered(projectRoot, p.implementation.mapping, 'implementation/mapping.md', vars);
 
   updateManifest(projectRoot, name, (m) => {
     recordOverride(m, gate);
-    m.artifacts.implementation_plan = 'draft';
-    m.current_phase = 'implement';
-    m.next_action = `Author plan.md & mapping.md, then run \`rd-flow validate ${name}\`.`;
+    if (plan.written) m.artifacts.implementation_plan = 'draft';
+    moveForward(m, 'implement', `Author plan.md & mapping.md, then run \`rd-flow validate ${name}\`.`);
   });
   return { ...p.implementation, gate };
 }

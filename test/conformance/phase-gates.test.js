@@ -11,9 +11,10 @@
 //   enforceGate(..., force)   ≡ Enter            (refused / overridden)
 //   origin(...)               ≡ CurrentInput     (which edits and answers it notices)
 //   autoAdvance(..., check)   ≡ AutoAdvance
+//   checkGates(..., used)     ≡ ValidateSpec     (blocks / closes)
 //   questions.add / answer / withdraw ≡ Ask / Settle
 //
-// evaluateGate, enforceGate and autoAdvance are in the gate-*.test.js files.
+// evaluateGate, enforceGate, autoAdvance and checkGates are in the gate-*.test.js files.
 //
 // Together with the Dafny proofs this ties the proven properties (INV1–3, INV5–6,
 // verdict soundness) to the code that actually runs.
@@ -50,19 +51,23 @@ test('interpretTlc ≡ InterpretTlc', () => {
       for (const completed of [false, true]) {
         for (const tally of [null, [0, 0], [5, 0], [5, 1], [0, 1]]) {
           for (const properties of [0, 1, 2]) {
+           for (const idle of [null, 0, 1, 2]) {
+            const coverage = idle === null ? '' : ['The coverage statistics at 2026-01-01 00:00:00', '<Init line 1, col 1 to line 1, col 4 of module model>: 1:1',
+              ...[2, 3].map((line, i) => `<A${line} line ${line}, col 1 to line ${line}, col 4 of module model>: 0:${i < idle ? 0 : 7}`), 'End of statistics.', ''].join('\n');
             const out = (completed ? 'Model checking completed. No error has been found.\n' : 'Error: Invariant Inv is violated.\n')
-              + (tally ? `9 states generated, ${tally[0]} distinct states found, ${tally[1]} states left on queue.\n` : '');
+              + (tally ? `9 states generated, ${tally[0]} distinct states found, ${tally[1]} states left on queue.\n` : '') + coverage;
             const js = interpretTlc(run(kind, code, out), properties).status;
             const dfy = jsStatus(F.InterpretTlc(PG.TlcRun.create_TlcRun(dKind(kind), int(code), completed,
-              tally ? some(PG.Tally.create_Tally(...tally.map(int))) : none(), int(properties))));
-            assert.equal(js, dfy, `kind=${kind} exit=${code} completed=${completed} tally=${tally} properties=${properties}`);
+              tally ? some(PG.Tally.create_Tally(...tally.map(int))) : none(), int(properties), idle === null ? none() : some(int(idle)))));
+            assert.equal(js, dfy, `kind=${kind} exit=${code} completed=${completed} tally=${tally} properties=${properties} idle=${idle}`);
             n++;
+           }
           }
         }
       }
     }
   }
-  assert.equal(n, 4 * EXIT_CODES.length * 2 * 5 * 3);
+  assert.equal(n, 4 * EXIT_CODES.length * 2 * 5 * 3 * 4);
 });
 
 test('interpretDafnyVerify ≡ InterpretDafnyVerify', () => {

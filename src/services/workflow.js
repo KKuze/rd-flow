@@ -21,7 +21,16 @@ export function init(projectRoot) {
 
 export function status(projectRoot, name) {
   if (name) return specStatus(projectRoot, name);
-  return { specs: listSpecs(projectRoot).map((n) => ({ name: n, ...withoutSpec(specStatus(projectRoot, n)) })) };
+  return {
+    specs: listSpecs(projectRoot).map((n) => {
+      try {
+        return { name: n, ...withoutSpec(specStatus(projectRoot, n)) };
+      } catch (err) {
+        // One unreadable spec must not hide the others.
+        return { name: n, error: err.message };
+      }
+    }),
+  };
 }
 
 function specStatus(projectRoot, name) {

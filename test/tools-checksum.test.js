@@ -91,3 +91,76 @@ test('--skip-checksum installs unverified, and says so in the log', async () => 
   assert.equal(log().tools.tla.checksum_source, 'unverified');
   assert.equal(log().tools.tla.sha256, JAR_SHA);
 });
+
+const binary = () => path.join(root, '.formal', 'tools', 'bin', 'tlc');
+const VERSION = () => fs.readFileSync(path.join(root, '.formal', 'tools', 'tla', 'VERSION'), 'utf8').trim();
+const installed = (version, more = {}) => tools.install(root, { tool: 'tla', tlaVersion: version, tlaSha256: JAR_SHA, ...more });
+
+test('a --force that fails leaves the installed version as it was', async () => {
+  await installed('1.8.0');
+  await assert.rejects(installed('1.9.0', { force: true, tlaSha256: 'a'.repeat(64) }), /checksum mismatch/);
+  assert.equal(VERSION(), '1.8.0');
+  assert.equal(log().tools.tla.version, '1.8.0');
+  assert.ok(fs.existsSync(binary()));
+  // Also when it fails while the files are being exchanged.
+  const foreign = path.join(root, '.formal', 'tools', 'tla', 'tla2tools.jar');
+  const l = log();
+  l.tools.tla.files = l.tools.tla.files.filter((f) => !f.endsWith('.jar'));
+  fs.writeFileSync(path.join(root, '.formal', 'tools', 'install-log.json'), JSON.stringify(l));
+  await assert.rejects(installed('1.9.0', { force: true }), /tla2tools\.jar is in the way/);
+  assert.equal(VERSION(), '1.8.0');
+  assert.ok(fs.existsSync(foreign) && fs.existsSync(binary()));
+  assert.deepEqual(fs.readdirSync(path.join(root, '.formal', 'tools')).sort(), ['bin', 'install-log.json', 'tla']);
+});
+
+test('--force replaces the version and keeps files that are not from rd-flow', async () => {
+  await installed('1.8.0');
+  const mine = path.join(root, '.formal', 'tools', 'tla', 'mine.jar');
+  fs.writeFileSync(mine, 'x');
+  await installed('1.9.0', { force: true });
+  assert.equal(VERSION(), '1.9.0');
+  assert.ok(fs.existsSync(mine));
+  assert.equal(tools.uninstall(root, { tool: 'tla' }).tla.status, 'uninstalled');
+  assert.ok(fs.existsSync(mine));
+  assert.equal(fs.existsSync(jarPath()), false);
+});
+
+test('an install whose files are gone is not taken for one', async () => {
+  await installed('1.8.0');
+  assert.equal((await installed('1.8.0')).tla.status, 'already-installed');
+  fs.rmSync(jarPath());
+  assert.equal(tools.status(root).tla.installed, false);
+  assert.match(tools.status(root).tla.problem, /1 of its files are missing/);
+  assert.equal((await installed('1.8.0')).tla.status, 'installed');
+  assert.equal(tools.status(root).tla.installed, true);
+});
+
+for (const [what, rewrite] of [
+  ['', (f) => f],
+  [', with a log from an older rd-flow', (f) => `/somewhere/else/.formal/tools/${f}`],
+]) {
+  test(`uninstall works after the project was moved${what}`, async () => {
+    await installed('1.8.0');
+    const l = log();
+    l.tools.tla.files = l.tools.tla.files.map(rewrite);
+    l.tools.tla.dirs = l.tools.tla.dirs.map(rewrite);
+    fs.writeFileSync(path.join(root, '.formal', 'tools', 'install-log.json'), JSON.stringify(l));
+    const moved = `${root}-moved`;
+    fs.renameSync(root, moved);
+    root = moved;
+    assert.equal(tools.status(root).tla.installed, true);
+    assert.equal(tools.uninstall(root).tla.status, 'uninstalled');
+    assert.equal(fs.existsSync(path.join(root, '.formal', 'tools')), false);
+  });
+}
+
+test('a log cannot make uninstall delete anything outside .formal/tools', async () => {
+  await installed('1.8.0');
+  const outside = path.join(root, 'keep.txt');
+  fs.writeFileSync(outside, 'x');
+  const l = log();
+  l.tools.tla.files.push(outside, '../../keep.txt', '/x/.formal/tools/../../keep.txt');
+  fs.writeFileSync(path.join(root, '.formal', 'tools', 'install-log.json'), JSON.stringify(l));
+  tools.uninstall(root);
+  assert.ok(fs.existsSync(outside));
+});

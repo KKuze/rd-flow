@@ -18,8 +18,12 @@ description: Run TLC against an rd-flow TLA+ model and triage the result. Use on
    rd-flow tla check <name>
    ```
 3. Read the produced `tla/check-report.md`:
-   - `passed` → advance phase to `dafny-refine`.
-   - `failed` → a property was violated (invariant, deadlock, liveness,
+   - `passed` → advance phase to `dafny-refine`. If the summary says that
+     `dafny scaffold` will stop, change the model first and check again.
+   - `failed`, *no reachable state lets … happen* → that action was not checked
+     at all. Correct its guard or enlarge the constants. If the requirements
+     make it impossible, that is a question for the user.
+   - `failed` otherwise → a property was violated (invariant, deadlock, liveness,
      assertion). Extract the counter-example, copy a minimal form into
      `properties.md`, and loop. If the model does not say what the
      requirements say, fix it. If it does, ask the user: record the

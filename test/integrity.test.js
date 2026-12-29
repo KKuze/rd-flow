@@ -133,9 +133,29 @@ test('an unprovable shortcut in any of the Dafny files fails verification', () =
 test('a model no contract can be derived from stops the scaffold and the check', () => {
   const p = specPaths(root, SPEC);
   fs.writeFileSync(p.tla.cfg, 'INIT Init\nINVARIANT Inv\n');
-  tla.runCheck(root, SPEC);
+  // Said as soon as TLC is done, though its verdict stands.
+  const r = tla.runCheck(root, SPEC);
+  assert.equal(r.status, 'passed');
+  assert.match(r.summary, /no error found.*`dafny scaffold` will stop: cannot derive a contract: .*SPECIFICATION/);
+  assert.match(readManifest(root, SPEC).next_action, /will stop: cannot derive/);
   assert.throws(() => dafny.scaffold(root, SPEC), /cannot derive a contract: .*SPECIFICATION/);
   assert.equal(fs.existsSync(p.dafny.spec), false);
+});
+
+test('constants the comparison with TLC cannot take are reported by tla check', () => {
+  const p = specPaths(root, SPEC);
+  const cfg = fs.readFileSync(p.tla.cfg, 'utf8');
+  for (const [from, to, expected] of [
+    ['Max = 2', 'Max = "c = d"', /Max = "c = d" in model\.cfg: TLC has a str where the translation inferred .*ASSUME/],
+    ['{a, b}', '{a, Step}', /the model value Step in model\.cfg has the name of something defined/],
+    ['{a, b}', '{a, TypeOK, Print}', /the model value TypeOK, Print in/],
+    ['Max = 2', 'Max <- Limit', /Max <- Limit: replacing a constant/],
+  ]) {
+    fs.writeFileSync(p.tla.cfg, cfg.replace(from, () => to));
+    assert.match(tla.runCheck(root, SPEC).summary, expected);
+  }
+  fs.writeFileSync(p.tla.cfg, cfg);
+  assert.doesNotMatch(tla.runCheck(root, SPEC).summary, /will stop/);
 });
 
 test('a result counts only for the rd-flow and the tools that gave it', () => {

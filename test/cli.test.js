@@ -178,6 +178,13 @@ test('mapping.md cannot stand in for code or leave operations out', () => {
   }
 });
 
+test('another specification is not code', () => {
+  closeSpec();
+  cli('spec', 'new', 'b');
+  map('one.js:1', '.formal/specs/b/brief.md:1');
+  assert.match(cli('validate', 'a').out, /part of another specification/);
+});
+
 test('a place in the code can be named by its symbol', () => {
   closeSpec();
   map('one.js::one', 'two.js::two');
@@ -190,7 +197,7 @@ test('documents left as the template had them block', () => {
     const text = fs.readFileSync(file, 'utf8');
     fs.rmSync(file);
     if (file === p.implementation.plan) cli('impl', 'scaffold', 'a');
-    else fs.writeFileSync(file, renderTemplate(name, { spec_name: 'a', title: 'a', date: '2026-01-01', summary: '(fill in)' }));
+    else fs.writeFileSync(file, renderTemplate(root, name, { spec_name: 'a', title: 'a', date: '2026-01-01', summary: '(fill in)' }));
     assert.match(cli('validate', 'a', '--no-advance').out, new RegExp(`${name.replace('/', '\\/')} says nothing beyond its template`));
     fs.appendFileSync(file, '\nSomething of our own.\n');
     assert.match(cli('validate', 'a', '--no-advance').out, new RegExp(`${name.replace('/', '\\/')} still has unfilled lines`));
@@ -206,6 +213,76 @@ test('switches take no value, and unknown options are refused', () => {
   assert.match(cli('advance', 'a', 'implement', '--force', 'false').out, /--force takes no value/);
   assert.match(cli('validate', 'a', '--no-advence').out, /unknown option: --no-advence/);
   assert.deepEqual(changed(), ['one.js']);
+});
+
+test('a command line that is not understood changes nothing', () => {
+  start();
+  for (const [args, expected] of [
+    [['tla', 'check', 'a', '--timeout'], /tla check: --timeout needs a value/],
+    [['tla', 'check', 'a', '--timeout='], /--timeout needs a value/],
+    [['tla', 'check', 'a', '--timeout', 'soon'], /--timeout must be a positive number/],
+    [['tla', 'check', 'a', '--force'], /unknown option: --force \(it takes --timeout\)/],
+    [['tla', 'check', 'a', '-t'], /unknown option: -t/],
+    [['tla', 'check', 'a', 'b'], /unexpected argument 'b'/],
+    [['tla', 'check'], /tla check: missing <name>/],
+    [['tla'], /tla: missing subcommand \(one of: scaffold \| check\)/],
+    [['tla', 'chek', 'a'], /unknown subcommand: tla chek/],
+    [['spec', 'list', 'a'], /unexpected argument 'a'/],
+    [['spec', 'new', 'b', '--title', '--summary', 'x'], /--title needs a value \(if it is '--summary', write --title=--summary\)/],
+    [['spec', 'new', 'b', '--title', 'x', '--title', 'y'], /--title is given twice/],
+    [['tools', 'uninstall', '--tool'], /--tool needs a value/],
+    [['dafny', 'scaffold', 'a', '--force=no'], /--force takes no value/],
+    [['frob'], /unknown command: frob/],
+  ]) {
+    const r = cli(...args);
+    assert.equal(r.code, 1, args.join(' '));
+    assert.match(r.out, expected);
+  }
+  assert.equal(status().manifest.checks.tla.status, 'pending');
+  assert.equal(cli('spec', 'list').out, 'a\n');
+});
+
+test('options may come first, as --option=value, and with a value that starts with --', () => {
+  start();
+  assert.equal(cli('tla', 'check', '--timeout=60', 'a').code, 0);
+  assert.equal(cli('spec', 'new', 'b', '--title=--force = yes').code, 0);
+  assert.match(fs.readFileSync(specPaths(root, 'b').brief, 'utf8'), /--force = yes/);
+  assert.match(cli('tla', 'check', '--help').out, /Usage:/);
+});
+
+test('status lists what it can read and exits 1 for what it cannot', () => {
+  start();
+  cli('spec', 'new', 'b');
+  fs.writeFileSync(p.manifestYaml, 'schema_version: 99\n');
+  const r = cli('status');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /"name": "b"/);
+  assert.match(r.out, /a: .*newer/);
+});
+
+test('a template edited in the project is the one that is used', () => {
+  start();
+  write('.formal/settings/templates/brief.md', '# Ours: {{title}}\n\n{{summary}}\n\n- Owner:\n');
+  cli('spec', 'new', 'b', '--title', 'T', '--summary', 'S');
+  const brief = specPaths(root, 'b').brief;
+  assert.equal(fs.readFileSync(brief, 'utf8'), '# Ours: T\n\nS\n\n- Owner:\n');
+  assert.match(cli('validate', 'b').out, /brief\.md still has unfilled lines: 5 `- Owner:`/);
+  fs.rmSync(path.join(root, '.formal/settings'), { recursive: true });
+  assert.equal(cli('spec', 'new', 'c').code, 0);
+});
+
+test('init names the files it kept that are not this version\'s', () => {
+  cli('init');
+  const config = () => JSON.parse(fs.readFileSync(path.join(root, '.formal/config.json'), 'utf8'));
+  const { rd_flow_version: now } = config();
+  assert.doesNotMatch(cli('init').out, /differ/);
+  // As an older rd-flow would have left it.
+  write('.formal/config.json', JSON.stringify({ ...config(), rd_flow_version: '0.0.1' }));
+  write('.formal/settings/rules/routing.md', 'old\n');
+  assert.match(cli('init').out, /kept 1 file\(s\) that differ[\s\S]*rules\/routing\.md[\s\S]*--force/);
+  assert.equal(config().rd_flow_version, '0.0.1');
+  assert.doesNotMatch(cli('init', '--force').out, /differ/);
+  assert.equal(config().rd_flow_version, now);
 });
 
 test('forced steps show up in the validation report', () => {

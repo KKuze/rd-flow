@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseConfig } from '../contract/config.js';
-import { compareWithTlc } from '../contract/compare.js';
+import { compareWithTlc, constantProblem } from '../contract/compare.js';
 import { loadModule } from '../contract/sany.js';
 import { sourceProblems } from '../contract/source.js';
 import { translate } from '../contract/translate.js';
@@ -40,7 +40,10 @@ export function deriveContract(projectRoot, p, { timeoutMs } = {}) {
   }
   try {
     const config = parseConfig(readFile(p.tla.cfg));
-    return { translation: translate(loadModule(run.stdout), config), config };
+    const translation = translate(loadModule(run.stdout), config);
+    const problem = constantProblem(translation, config);
+    if (problem) return { status: 'error', summary: `the contract could not be compared with TLC: ${problem}` };
+    return { translation, config };
   } catch (err) {
     if (!(err instanceof TranslationError)) throw err;
     return { status: 'error', summary: `cannot derive a contract: ${err.message}` };

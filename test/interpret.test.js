@@ -2,8 +2,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfig } from '../src/contract/config.js';
+import { constantAssignments, innerModelValues, parseConfig } from '../src/contract/config.js';
 import { interpretTlc } from '../src/services/tla.js';
+import { TLC_COVERAGE } from './helpers/fake-tools.js';
 import { interpretDafnyVerify, interpretDafnyBuild } from '../src/services/dafny.js';
 
 const exited = (exitCode, stdout = '', stderr = '') => ({ kind: 'exited', exitCode, stdout, stderr, durationMs: 1 });
@@ -11,6 +12,7 @@ const exited = (exitCode, stdout = '', stderr = '') => ({ kind: 'exited', exitCo
 const TLC_OK = `TLC2 Version 2.18
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
+${TLC_COVERAGE}
 1,234 states generated, 567 distinct states found, 0 states left on queue.
 `;
 const tally = (distinct, queued) => TLC_OK.replace('567 distinct', `${distinct} distinct`).replace(', 0 states left', `, ${queued} states left`);
@@ -32,6 +34,22 @@ test('tlc: a run that checked nothing, or not everything, is not a pass', () => 
   assert.equal(interpretTlc(exited(0, tally(0, 0)), 1).status, 'failed');
   assert.equal(interpretTlc(exited(0, tally(567, 1)), 1).status, 'error');
   assert.equal(interpretTlc(exited(0, 'Model checking completed. No error has been found.'), 1).status, 'error');
+});
+
+test('tlc: an action that never happened was not checked', () => {
+  const withActions = (...lines) => TLC_OK.replace(/^<Add.*$/m, lines.join('\n'));
+  const never = '<Withdraw line 12, col 1 to line 12, col 16 of module model>: 0:0';
+  const v = interpretTlc(exited(0, withActions('<Add line 10, col 1 to line 10, col 6 of module model>: 0:1,500', never)), 1);
+  assert.equal(v.status, 'failed');
+  assert.match(v.summary, /^no reachable state lets Withdraw \(model\.tla:12\) happen/);
+  // Used in two places, it is enough that it happens in one.
+  assert.equal(interpretTlc(exited(0, withActions(never, never.replace('0:0', '0:3'))), 1).status, 'passed');
+  // A part of Next without a name; TLC tells them apart by the position.
+  const part = '<Next line 14, col 1 to line 14, col 4 of module model';
+  assert.match(interpretTlc(exited(0, withActions(`${part} (15 13 15 40)>: 1:9`, `${part} (16 13 16 40)>: 0:0`)), 1).summary, /lets the part of Next at model\.tla:16:13 happen/);
+  // Only the last report counts.
+  assert.equal(interpretTlc(exited(0, `${withActions(never)}${TLC_OK}`), 1).status, 'passed');
+  assert.equal(interpretTlc(exited(0, TLC_OK.replace(TLC_COVERAGE, '')), 1).status, 'error');
 });
 
 test('tlc: invariant violation (exit 12) is failed with the error line', () => {
@@ -88,6 +106,12 @@ test('dafny build: exit 0 with no output files is an error', () => {
   assert.equal(interpretDafnyBuild(exited(0), 'py', 0).status, 'error');
   assert.equal(interpretDafnyBuild(exited(0), 'py', 2).status, 'built');
   assert.equal(interpretDafnyBuild(exited(4), 'py', 0).status, 'failed');
+});
+
+test('model.cfg: what stands in a string is not an assignment', () => {
+  const a = constantAssignments('A = "c = d"\n B = {x, "y <- z \\" q = 1"} C <- D');
+  assert.deepEqual(a.map((x) => [x.name, x.op, x.value]), [['A', '=', '"c = d"'], ['B', '=', '{x, "y <- z \\" q = 1"}'], ['C', '<-', 'D']]);
+  assert.deepEqual([...innerModelValues(a)], ['x']);
 });
 
 test('model.cfg: what limits the search is kept, and a comment ends where TLC ends it', () => {

@@ -195,6 +195,15 @@ export function autoAdvance(projectRoot, name, manifest, target, nextAction, che
   return gate;
 }
 
+// For the scaffolds: they create what is missing, so running one again in a
+// later phase leaves the phase alone. In particular it does not reopen a
+// closed spec; `advance` goes back.
+export function moveForward(manifest, phase, nextAction) {
+  if (PHASE_ORDER.indexOf(phase) < PHASE_ORDER.indexOf(manifest.current_phase)) return;
+  manifest.current_phase = phase;
+  manifest.next_action = nextAction;
+}
+
 export function recordOverride(manifest, gate) {
   if (!gate.overridden) return;
   if (!Array.isArray(manifest.overrides)) manifest.overrides = [];

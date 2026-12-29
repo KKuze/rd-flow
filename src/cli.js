@@ -48,6 +48,9 @@ Usage:
   rd-flow mcp [--project <dir>]      (MCP server on stdio, for agents)
   rd-flow help
 
+An option's value may also be written --option=value, which it must be when the
+value starts with --. Options and arguments a command does not know are errors.
+
 Phases: discovery | requirements | tla-model | tla-check |
         dafny-refine | dafny-prove | dafny-build | implement | validate
 
@@ -56,6 +59,8 @@ dafny-build / implement / validate also needs a fresh Dafny verification.
 All of these also need every question of the spec to be settled.
 --force overrides a gate that a check keeps closed and records it in
 manifest.overrides. It does not pass an open question.
+The scaffolds only create what is missing. In a later phase they leave the
+phase alone; \`advance\` goes back.
 A result is stale once its inputs, rd-flow or the tools change; a TLA+ result
 also once a question is answered.
 
@@ -66,224 +71,198 @@ rd-flow cannot notice a question that nobody asked.
 Check verdicts: passed|verified|built, failed, error, timeout, skipped.
 Only the first group counts as success: with any other verdict \`tla check\`,
 \`dafny verify\` and \`dafny build\` exit 1, as does \`validate\` when blocked.
+\`tla check\` also fails when an action of the model never happens.
 
 \`dafny scaffold\` and \`dafny verify\` derive dafny/model.dfy and
 dafny/contract.dfy from tla/model.tla; what you write is dafny/spec.dfy.
 
 validate is the only command that closes a spec. It remembers the spec and
 its mapped code, and blocks once either changes; --accept-code confirms you
-re-checked that they still belong together.
+re-checked that they still belong together. A failed or outdated \`dafny build\`
+blocks only if mapping.md cites code under dafny/out/.
 `;
+
+// What each command takes: `args` by position (`?` = may be left out), `on`
+// switches, `value` options with a value, `list` options that may repeat.
+// Anything else is refused, so that a typo is not silently ignored.
+const COMMANDS = {
+  init: { on: ['force'], value: ['agent'] },
+  'spec new': { args: ['name'], value: ['title', 'summary'] },
+  'spec list': {},
+  status: { args: ['name?'] },
+  'question add': { args: ['name'], value: ['ask', 'example', 'recommend'], list: ['option'] },
+  'question list': { args: ['name'], on: ['json'] },
+  'question answer': { args: ['name', 'id'], value: ['text', 'by'] },
+  'question withdraw': { args: ['name', 'id'], value: ['reason'] },
+  'tla scaffold': { args: ['name'] },
+  'tla check': { args: ['name'], value: ['timeout'] },
+  'dafny scaffold': { args: ['name'], on: ['force'] },
+  'dafny verify': { args: ['name'], value: ['timeout'] },
+  'dafny build': { args: ['name'], on: ['force'], value: ['target', 'timeout'] },
+  'impl scaffold': { args: ['name'], on: ['force'] },
+  // --strict used to be needed for exit code 1; it is still accepted.
+  validate: { args: ['name'], on: ['accept-code', 'no-advance', 'json', 'strict'] },
+  'tools install': { on: ['force', 'skip-checksum'], value: ['tool', 'tla-version', 'dafny-version', 'dafny-platform', 'sha256'] },
+  'tools uninstall': { value: ['tool'] },
+  'tools status': {},
+  advance: { args: ['name', 'phase'], on: ['force'] },
+  gate: { args: ['name', 'phase?'] },
+  mcp: { value: ['project'] },
+};
 
 export async function run(argv) {
   const cwd = process.cwd();
-  const [cmd, sub, ...rest] = argv;
-
-  if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
+  if (!argv.length || ['help', '--help', '-h'].includes(argv[0])) {
+    process.stdout.write(HELP);
+    return;
+  }
+  const { command, args: { name, id, phase }, opts } = parse(argv);
+  if (opts.help) {
     process.stdout.write(HELP);
     return;
   }
 
-  switch (cmd) {
-    case 'init': {
-      const opts = parseFlags(argv.slice(1));
+  switch (command) {
+    case 'init':
       install(cwd, { force: !!opts.force, agent: opts.agent });
       return;
-    }
-    case 'spec': {
-      if (sub === 'new') {
-        const [name, ...flagArgs] = rest;
-        if (!name) throw new Error('spec new: missing <name>');
-        const opts = parseFlags(flagArgs);
-        const result = workflow.createSpec(cwd, name, { title: opts.title, summary: opts.summary });
-        info(`spec '${result.name}' created at ${path.relative(cwd, result.root)}`);
-        return;
-      }
-      if (sub === 'list') {
-        const names = workflow.specs(cwd);
-        if (!names.length) info('(no specs yet)');
-        else names.forEach((n) => process.stdout.write(`${n}\n`));
-        return;
-      }
-      throw new Error(`unknown subcommand: spec ${sub}`);
-    }
-    case 'status': {
-      const result = workflow.status(cwd, sub);
-      process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    case 'spec new': {
+      const result = workflow.createSpec(cwd, name, { title: opts.title, summary: opts.summary });
+      info(`spec '${result.name}' created at ${path.relative(cwd, result.root)}`);
       return;
     }
-    case 'question': {
-      const [name, ...flagArgs] = rest;
-      ensureName(name, `question ${sub}`);
-      if (sub === 'list') {
-        const r = questions.list(cwd, name);
-        if (parseFlags(flagArgs).json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-        else if (!r.questions.length) info('(no questions)');
-        else process.stdout.write(r.questions.flatMap(renderQuestion).join('\n') + '\n');
-        return;
-      }
-      if (sub === 'add') {
-        const opts = parseFlags(flagArgs);
-        const recommended = opts.recommend === undefined ? undefined : Number(opts.recommend);
-        const q = questions.add(cwd, name, { question: opts.ask, example: opts.example, options: opts.option, recommended });
-        info(`${q.id} recorded; gates from dafny-refine on stay closed until it is settled`);
-        return;
-      }
-      const [id, ...settleArgs] = flagArgs;
-      if (sub !== 'answer' && sub !== 'withdraw') throw new Error(`unknown subcommand: question ${sub}`);
-      if (!id || id.startsWith('--')) throw new Error(`question ${sub}: missing <id>, e.g. Q1`);
-      const opts = parseFlags(settleArgs);
-      const q = sub === 'answer'
+    case 'spec list': {
+      const names = workflow.specs(cwd);
+      if (!names.length) info('(no specs yet)');
+      else names.forEach((n) => process.stdout.write(`${n}\n`));
+      return;
+    }
+    case 'status': {
+      const result = workflow.status(cwd, name);
+      json(result);
+      const broken = (result.specs ?? []).filter((s) => s.error);
+      for (const s of broken) error(`${s.name}: ${s.error}`);
+      exitUnless(!broken.length);
+      return;
+    }
+    case 'question list': {
+      const r = questions.list(cwd, name);
+      if (opts.json) json(r);
+      else if (!r.questions.length) info('(no questions)');
+      else process.stdout.write(r.questions.flatMap(renderQuestion).join('\n') + '\n');
+      return;
+    }
+    case 'question add': {
+      const recommended = opts.recommend === undefined ? undefined : Number(opts.recommend);
+      const q = questions.add(cwd, name, { question: opts.ask, example: opts.example, options: opts.option, recommended });
+      info(`${q.id} recorded; gates from dafny-refine on stay closed until it is settled`);
+      return;
+    }
+    case 'question answer':
+    case 'question withdraw': {
+      const q = command === 'question answer'
         ? questions.answer(cwd, name, id, { answer: opts.text, by: opts.by })
         : questions.withdraw(cwd, name, id, { reason: opts.reason });
       info(`${q.id} ${q.status}`);
       return;
     }
-    case 'tla': {
-      if (sub === 'scaffold') {
-        ensureName(rest[0], 'tla scaffold');
-        tla.scaffold(cwd, rest[0]);
-        info(`TLA+ scaffold materialised for '${rest[0]}'`);
-        return;
-      }
-      if (sub === 'check') {
-        const [name, ...flagArgs] = rest;
-        ensureName(name, 'tla check');
-        const opts = parseFlags(flagArgs);
-        const r = tla.runCheck(cwd, name, { timeout: flagValue(opts.timeout) });
-        info(`TLA+ check status: ${r.status} — ${r.summary}`);
-        info(`report: ${path.relative(cwd, r.report)}`);
-        exitUnless(r.status === PASSING.tla);
-        return;
-      }
-      throw new Error(`unknown subcommand: tla ${sub}`);
+    case 'tla scaffold':
+      tla.scaffold(cwd, name);
+      info(`TLA+ scaffold materialised for '${name}'`);
+      return;
+    case 'tla check': {
+      const r = tla.runCheck(cwd, name, { timeout: opts.timeout });
+      info(`TLA+ check status: ${r.status} — ${r.summary}`);
+      info(`report: ${path.relative(cwd, r.report)}`);
+      exitUnless(r.status === PASSING.tla);
+      return;
     }
-    case 'dafny': {
-      if (sub === 'scaffold') {
-        const [name, ...flagArgs] = rest;
-        ensureName(name, 'dafny scaffold');
-        const opts = parseFlags(flagArgs);
-        const r = dafny.scaffold(cwd, name, { force: !!opts.force });
-        reportOverride(r.gate);
-        info(`Dafny scaffold materialised for '${name}'`);
-        return;
-      }
-      if (sub === 'verify') {
-        const [name, ...flagArgs] = rest;
-        ensureName(name, 'dafny verify');
-        const opts = parseFlags(flagArgs);
-        const r = dafny.runVerify(cwd, name, { timeout: flagValue(opts.timeout) });
-        info(`Dafny verify status: ${r.status} — ${r.summary}`);
-        info(`report: ${path.relative(cwd, r.report)}`);
-        exitUnless(r.status === PASSING.dafny);
-        return;
-      }
-      if (sub === 'build') {
-        const [name, ...flagArgs] = rest;
-        ensureName(name, 'dafny build');
-        const opts = parseFlags(flagArgs);
-        const target = typeof opts.target === 'string' ? opts.target : undefined;
-        const r = dafny.runBuild(cwd, name, { target, timeout: flagValue(opts.timeout), force: !!opts.force });
-        reportOverride(r.gate);
-        info(`Dafny build status: ${r.status} — ${r.summary}`);
-        info(`report: ${path.relative(cwd, r.report)}`);
-        if (r.outDir) info(`output: ${path.relative(cwd, r.outDir)}`);
-        exitUnless(r.status === PASSING.dafny_build);
-        return;
-      }
-      throw new Error(`unknown subcommand: dafny ${sub}`);
+    case 'dafny scaffold': {
+      const r = dafny.scaffold(cwd, name, { force: !!opts.force });
+      reportOverride(r.gate);
+      info(`Dafny scaffold materialised for '${name}'`);
+      return;
     }
-    case 'impl': {
-      if (sub === 'scaffold') {
-        const [name, ...flagArgs] = rest;
-        ensureName(name, 'impl scaffold');
-        const opts = parseFlags(flagArgs);
-        const r = impl.scaffold(cwd, name, { force: !!opts.force });
-        reportOverride(r.gate);
-        info(`implementation scaffold materialised for '${name}'`);
-        return;
-      }
-      throw new Error(`unknown subcommand: impl ${sub}`);
+    case 'dafny verify': {
+      const r = dafny.runVerify(cwd, name, { timeout: opts.timeout });
+      info(`Dafny verify status: ${r.status} — ${r.summary}`);
+      info(`report: ${path.relative(cwd, r.report)}`);
+      exitUnless(r.status === PASSING.dafny);
+      return;
+    }
+    case 'dafny build': {
+      const r = dafny.runBuild(cwd, name, { target: opts.target, timeout: opts.timeout, force: !!opts.force });
+      reportOverride(r.gate);
+      info(`Dafny build status: ${r.status} — ${r.summary}`);
+      info(`report: ${path.relative(cwd, r.report)}`);
+      if (r.outDir) info(`output: ${path.relative(cwd, r.outDir)}`);
+      exitUnless(r.status === PASSING.dafny_build);
+      return;
+    }
+    case 'impl scaffold': {
+      const r = impl.scaffold(cwd, name, { force: !!opts.force });
+      reportOverride(r.gate);
+      info(`implementation scaffold materialised for '${name}'`);
+      return;
     }
     case 'validate': {
-      ensureName(sub, 'validate');
-      const opts = parseFlags(rest);
-      const r = validate.runValidate(cwd, sub, {
+      const r = validate.runValidate(cwd, name, {
         advance: !opts['no-advance'],
         acceptCode: !!opts['accept-code'],
       });
-      if (opts.json) {
-        process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-      } else {
+      if (opts.json) json(r);
+      else {
         info(`validation status: ${r.status} — see ${path.relative(cwd, r.report)}`);
         for (const b of r.blockers) error(b);
       }
-      // --strict used to be needed for this; it is still accepted.
       exitUnless(r.status === 'passed');
       return;
     }
-    case 'tools': {
-      if (sub === 'install') {
-        const opts = parseFlags(rest);
-        const tool = typeof opts.tool === 'string' ? opts.tool : 'all';
-        const sha256 = flagValue(opts.sha256);
-        if (sha256 && tool === 'all') throw new Error('tools install: --sha256 applies to one tool; add --tool tla|dafny');
-        const result = await tools.install(cwd, {
-          tool,
-          tlaSha256: tool === 'tla' ? sha256 : undefined,
-          dafnySha256: tool === 'dafny' ? sha256 : undefined,
-          skipChecksum: !!opts['skip-checksum'],
-          force: !!opts.force,
-          tlaVersion: typeof opts['tla-version'] === 'string' ? opts['tla-version'] : undefined,
-          dafnyVersion: typeof opts['dafny-version'] === 'string' ? opts['dafny-version'] : undefined,
-          dafnyPlatform: typeof opts['dafny-platform'] === 'string' ? opts['dafny-platform'] : undefined,
-        });
-        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-        return;
-      }
-      if (sub === 'uninstall') {
-        const opts = parseFlags(rest);
-        const result = tools.uninstall(cwd, {
-          tool: typeof opts.tool === 'string' ? opts.tool : 'all',
-        });
-        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-        return;
-      }
-      if (sub === 'status') {
-        process.stdout.write(JSON.stringify(tools.status(cwd), null, 2) + '\n');
-        return;
-      }
-      throw new Error(`unknown subcommand: tools ${sub}`);
+    case 'tools install': {
+      const { tool = 'all', sha256 } = opts;
+      if (sha256 && tool === 'all') throw new Error('tools install: --sha256 applies to one tool; add --tool tla|dafny');
+      json(await tools.install(cwd, {
+        tool,
+        tlaSha256: tool === 'tla' ? sha256 : undefined,
+        dafnySha256: tool === 'dafny' ? sha256 : undefined,
+        skipChecksum: !!opts['skip-checksum'],
+        force: !!opts.force,
+        tlaVersion: opts['tla-version'],
+        dafnyVersion: opts['dafny-version'],
+        dafnyPlatform: opts['dafny-platform'],
+      }));
+      return;
     }
+    case 'tools uninstall': {
+      const result = tools.uninstall(cwd, { tool: opts.tool });
+      json(result);
+      exitUnless(!Object.values(result).some((r) => r.status === 'incomplete'));
+      return;
+    }
+    case 'tools status':
+      json(tools.status(cwd));
+      return;
     case 'advance': {
-      const [name, phase, ...flagArgs] = [sub, ...rest];
-      if (!name || !phase || phase.startsWith('--')) throw new Error('advance: usage `rd-flow advance <name> <phase> [--force]`');
-      const opts = parseFlags(flagArgs);
       const r = workflow.advance(cwd, name, phase, { force: !!opts.force });
       reportOverride(r.gate);
       info(`spec '${name}' advanced to '${phase}'`);
       return;
     }
     case 'gate': {
-      const [name, phase] = [sub, rest[0]];
-      ensureName(name, 'gate');
-      const r = workflow.gate(cwd, name, phase && !phase.startsWith('--') ? phase : undefined);
-      process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-      if (!r.ok) process.exitCode = 1;
+      const r = workflow.gate(cwd, name, phase);
+      json(r);
+      exitUnless(r.ok);
       return;
     }
     case 'mcp': {
-      const opts = parseFlags(argv.slice(1));
-      if (opts.project === true) throw new Error('mcp: --project needs a directory');
       // Loaded on demand so other commands don't pay for the MCP SDK.
       const { serve } = await import('./mcp/server.js');
       serve({ project: opts.project });
-      return;
     }
-    default:
-      throw new Error(`unknown command: ${cmd} (run \`rd-flow help\`)`);
   }
 }
+
+const json = (value) => process.stdout.write(JSON.stringify(value, null, 2) + '\n');
 
 // The command itself ran (its report and manifest entry are written), but
 // scripts and CI must not read an unsuccessful verdict as success.
@@ -298,45 +277,54 @@ function reportOverride(gate) {
   }
 }
 
-function flagValue(v) {
-  return typeof v === 'string' ? v : undefined;
-}
-
-function ensureName(name, ctx) {
-  if (!name) throw new Error(`${ctx}: missing <name>`);
-}
-
-// Flags that are either there or not. `--force false` must not mean "force".
-const SWITCHES = new Set(['force', 'accept-code', 'no-advance', 'json', 'strict', 'skip-checksum']);
-const VALUED = new Set(['agent', 'title', 'summary', 'timeout', 'target', 'tool', 'tla-version', 'dafny-version',
-  'dafny-platform', 'sha256', 'project', 'ask', 'example', 'recommend', 'text', 'by', 'reason']);
-const REPEATED = new Set(['option']);
-
-function parseFlags(args) {
-  const out = {};
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (!a.startsWith('--')) continue;
-    const key = a.slice(2);
-    const next = args[i + 1];
-    if (SWITCHES.has(key)) {
-      if (next !== undefined && !next.startsWith('--')) throw new Error(`--${key} takes no value (got '${next}'); leave the flag out to turn it off`);
-      out[key] = true;
-      continue;
-    }
-    if (REPEATED.has(key)) {
-      if (next === undefined || next.startsWith('--')) throw new Error(`--${key} needs a value`);
-      (out[key] ??= []).push(next);
-      i++;
-      continue;
-    }
-    if (!VALUED.has(key)) throw new Error(`unknown option: ${a}`);
-    if (next === undefined || next.startsWith('--')) {
-      out[key] = true;
-    } else {
-      out[key] = next;
-      i++;
-    }
+// → { command, args: { name, … }, opts: { … } }, or an error that says what is
+// wrong with the command line.
+function parse(argv) {
+  const [first, second] = argv;
+  const command = Object.hasOwn(COMMANDS, first) ? first : `${first} ${second}`;
+  if (!Object.hasOwn(COMMANDS, command)) {
+    const group = Object.keys(COMMANDS).filter((c) => c.startsWith(`${first} `));
+    if (group.length && (second === '--help' || second === '-h')) return { command, args: {}, opts: { help: true } };
+    throw new Error(group.length
+      ? `${second === undefined ? `${first}: missing subcommand` : `unknown subcommand: ${command}`} (one of: ${group.map((c) => c.slice(first.length + 1)).join(' | ')})`
+      : `unknown command: ${first} (run \`rd-flow help\`)`);
   }
-  return out;
+  const { args: names = [], on = [], value = [], list = [] } = COMMANDS[command];
+  const rest = argv.slice(command === first ? 1 : 2);
+  const fail = (message) => { throw new Error(`${command}: ${message}`); };
+  const opts = {};
+  const given = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === '--help' || a === '-h') return { command, args: {}, opts: { help: true } };
+    if (!a.startsWith('-')) {
+      const before = rest[i - 1]?.slice(2);
+      if (given.length === names.length) fail(on.includes(before) ? `--${before} takes no value (got '${a}'); leave the option out to turn it off` : `unexpected argument '${a}'`);
+      given.push(a);
+      continue;
+    }
+    const [, key, inline] = /^--([^=]+)(?:=([\s\S]*))?$/.exec(a) ?? [];
+    if (on.includes(key)) {
+      if (inline !== undefined) fail(`--${key} takes no value; leave the option out to turn it off`);
+      opts[key] = true;
+      continue;
+    }
+    if (!value.includes(key) && !list.includes(key)) {
+      const known = [...on, ...value, ...list].map((o) => `--${o}`).join(', ');
+      fail(`unknown option: ${a.split('=')[0]} (${known ? `it takes ${known}` : 'it takes none'})`);
+    }
+    const next = rest[i + 1];
+    if (inline === undefined && (next === undefined || next.startsWith('--'))) {
+      fail(`--${key} needs a value${next ? ` (if it is '${next}', write --${key}=${next})` : ''}`);
+    }
+    const v = inline ?? next;
+    if (inline === undefined) i++;
+    if (!v.trim()) fail(`--${key} needs a value`);
+    if (list.includes(key)) (opts[key] ??= []).push(v);
+    else if (key in opts) fail(`--${key} is given twice`);
+    else opts[key] = v;
+  }
+  const missing = names.slice(given.length).find((n) => !n.endsWith('?'));
+  if (missing) fail(`missing <${missing}>`);
+  return { command, args: Object.fromEntries(given.map((v, i) => [names[i].replace('?', ''), v])), opts };
 }

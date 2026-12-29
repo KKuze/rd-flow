@@ -1,5 +1,5 @@
 // Shared by the conformance tests: the compiled Dafny spec, and every manifest
-// of the finite space they compare it with the JavaScript on. The three large
+// of the finite space they compare it with the JavaScript on. The large
 // comparisons have a file each, so that `node --test` runs them in parallel.
 
 import { before, after } from 'node:test';

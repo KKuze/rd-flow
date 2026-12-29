@@ -511,37 +511,30 @@ module PhaseGates {
     return TLA.Done(pre.(phase := PhaseName(after.value.phase), entry := if after.value.overrides == [] then "open" else "forced"));
   }
 
-  method Validate(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)
+  method Validate(consts: Constants, pre: State, uses: bool) returns (outcome: TLA.Outcome<State>)
     requires Assumptions(consts) && Invariant(consts, pre)
-    ensures outcome.Done? ==> Model.Validate(consts, pre, outcome.state)
-    ensures outcome.Refused? ==> !(GateOpen(consts, pre, "validate") && TLA.At(pre.status, "build") != "failed")
+    ensures outcome.Done? ==> Model.Validate(consts, pre, outcome.state, uses)
+    ensures outcome.Refused? ==> !(GateOpen(consts, pre, "validate") && (uses ==> Fresh(consts, pre, "build")))
   {
     InvariantIsUsable(consts, pre);
-    outcome := ValidateStep(consts, pre);
+    outcome := ValidateStep(consts, pre, uses);
   }
 
   // Refused exactly when G.ValidateSpec refuses, which is what the JavaScript
   // is compared with.
-  method ValidateStep(consts: Constants, pre: State) returns (outcome: TLA.Outcome<State>)
+  method ValidateStep(consts: Constants, pre: State, uses: bool) returns (outcome: TLA.Outcome<State>)
     requires Usable(consts, pre)
-    ensures outcome.Done? ==> Model.Validate(consts, pre, outcome.state)
-    ensures outcome.Refused? ==> !(GateOpen(consts, pre, "validate") && TLA.At(pre.status, "build") != "failed")
+    ensures outcome.Done? ==> Model.Validate(consts, pre, outcome.state, uses)
+    ensures outcome.Refused? ==> !(GateOpen(consts, pre, "validate") && (uses ==> Fresh(consts, pre, "build")))
   {
     GateAgrees(consts, pre, "validate");
     PhasesAre(consts, "validate");
-    FailedMeansFailed(pre.status["build"]);
-    var after := G.ValidateSpec(Abs(consts, pre));
+    FreshAgrees(consts, pre, "build");
+    G.CheckSatisfiedIsFresh(Abs(consts, pre), G.Build);
+    var after := G.ValidateSpec(Abs(consts, pre), uses);
     if after.None? {
       return TLA.Refused;
     }
     return TLA.Done(pre.(phase := PhaseName(after.value.phase), entry := "open"));
-  }
-
-  lemma FailedMeansFailed(s: string)
-    requires s in Known()
-    ensures StatusOf(s) == G.Failed <==> s == "failed"
-  {
-    assert |"passed"| == |"failed"| == 6 && "passed"[0] != "failed"[0];
-    assert |"pending"| == |"skipped"| == 7 && |"verified"| == 8 && |"built"| == 5;
   }
 }

@@ -24,7 +24,7 @@ in the spec file, and the symbol after the code file in that file.
 | `dafny/spec.dfy::Enter` | `src/services/workflow.js::advance` |  |
 | `dafny/spec.dfy::Enter` | `src/services/implementation.js::scaffold` | also in tla.js and dafny.js |
 | `dafny/spec.dfy::Validate` | `src/services/validate.js::runValidate` | gate part in `checkGates` |
-| `dafny/gates.dfy::InterpretTlc` | `src/services/tla.js::interpretTlc` | conformance: all kinds × exit codes × completion × tally × properties |
+| `dafny/gates.dfy::InterpretTlc` | `src/services/tla.js::interpretTlc` | conformance: all kinds × exit codes × completion × tally × properties × actions that never happened |
 | `dafny/gates.dfy::InterpretDafnyVerify` | `src/services/dafny.js::interpretDafnyVerify` | conformance |
 | `dafny/gates.dfy::InterpretDafnyBuild` | `src/services/dafny.js::interpretDafnyBuild` | conformance |
 | `dafny/gates.dfy::Passing` | `src/services/integrity.js::PASSING` |  |
@@ -33,6 +33,7 @@ in the spec file, and the symbol after the code file in that file.
 | `dafny/gates.dfy::Fresh` | `src/services/integrity.js::freshness` | passing && !stale |
 | `dafny/gates.dfy::GateOpen` | `src/services/integrity.js::evaluateGate` | conformance on real files |
 | `dafny/gates.dfy::Enter` | `src/services/integrity.js::enforceGate` | and `recordOverride` |
+| `dafny/gates.dfy::ValidateSpec` | `src/services/validate.js::checkGates` | conformance on real files; which rows use a build: `buildsUsed`, tested |
 | `dafny/gates.dfy::AutoAdvance` | `src/services/integrity.js::autoAdvance` | conformance incl. D1, D2, C1 |
 | `dafny/gates.dfy::Rank` | `src/workflow/phases.js::PHASE_ORDER` |  |
 | `requirements.md::NF3` | `src/utils/lock.js::withFileLock` | atomic manifest updates the model assumes |

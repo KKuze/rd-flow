@@ -28,7 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
-import { constantAssignments } from './config.js';
+import { constantAssignments, innerModelValues } from './config.js';
 import { mangle, neighbours, parseState, parseValue, toDafny } from './values.js';
 
 // Up to EXHAUSTIVE_STATES reachable states all are compared. Beyond it a sample:
@@ -92,7 +92,9 @@ export function compareWithTlc({ translation, config, tlaDir, distinctStates, tl
 const toolFailure = (what, run) => {
   if (run.kind === 'exited' && run.exitCode === 0) return null;
   const status = { missing: 'skipped', timeout: 'timeout' }[run.kind] ?? 'error';
-  const why = run.message || (`${run.stdout}\n${run.stderr}`.match(/^.*\bError:? .+$/m) || [`exit status ${run.exitCode}`])[0].trim();
+  // TLC's own "Error:" line only says that parsing failed.
+  const parse = /\*\*\* ?(?:Parse Error ?\*\*\*|Errors?: \d+)\s*([\s\S]*?)(?:\n\s*\n\s*\n|\nResidual stack|$)/.exec(run.stdout ?? '')?.[1].replace(/\s+/g, ' ').slice(0, 300);
+  const why = run.message || parse || (`${run.stdout}\n${run.stderr}`.match(/^.*\bError:? .+$/m) || [`exit status ${run.exitCode}`])[0].trim();
   return { status, summary: `${what}: ${why}`, details: [] };
 };
 
@@ -233,11 +235,7 @@ function probeEnabled(dir, tlc, config, can, init) {
 
 function runProbe(dir, tlc, config, name, next, text) {
   const assignments = constantAssignments(config.constants);
-  const known = new Set([...assignments.map((a) => a.name)]);
-  // Model values written only inside other values, e.g. Procs = {p1, p2}.
-  const values = new Set(assignments.filter((a) => a.op === '=')
-    .flatMap((a) => a.value.replace(/"[^"]*"/g, '').match(/[A-Za-z_]\w*/g) ?? [])
-    .filter((v) => !known.has(v) && v !== 'TRUE' && v !== 'FALSE'));
+  const values = innerModelValues(assignments);
   fs.writeFileSync(path.join(dir, 'RdFlowProbe.tla'), [
     '---- MODULE RdFlowProbe ----',
     'EXTENDS model',
@@ -274,6 +272,37 @@ export function parseDot(text) {
 
 // ---------------------------------------------------------------- comparison
 
+// The constants' values in model.cfg, as values of the compiled Model.
+function constantValues(translation, config, rt) {
+  const given = new Map(constantAssignments(config.constants).map((a) => [a.name, a]));
+  return translation.constants.map((c) => {
+    const a = given.get(c.name);
+    if (!a) throw new Error(`model.cfg gives no value for ${c.name}`);
+    if (a.op === '<-') throw new Error(`${c.name} <- ${a.value}: replacing a constant by a definition is not supported`);
+    try {
+      return toDafny(parseValue(a.value), c.type, translation, rt);
+    } catch (err) {
+      throw new Error(`${c.name} = ${a.value} in model.cfg: ${err.message}`);
+    }
+  });
+}
+
+// What in model.cfg will stop the comparison, told without running it, or null.
+export function constantProblem(translation, config) {
+  // Nothing is compiled yet, so the values are thrown away.
+  const nothing = new Proxy(function anything() {}, { get: () => nothing, apply: () => nothing, construct: () => nothing });
+  try {
+    constantValues(translation, config, { _dafny: nothing, BigNumber: nothing, TLA: nothing, Model: nothing });
+  } catch (err) {
+    return err.message;
+  }
+  // The probes declare them as constants of a module that extends the model.
+  const taken = [...innerModelValues(constantAssignments(config.constants))].filter((v) => translation.names.has(v) || OWN_NAMES.test(v));
+  return taken.length ? `the model value ${taken.join(', ')} in model.cfg has the name of something defined in the model or the modules it uses; give it another name` : null;
+}
+// What the probes themselves use: the TLC module and rd-flow's definitions.
+const OWN_NAMES = /^(RdFlow\w*|rdFlow\d+|Print|PrintT|Assert|JavaTime|TLCGet|TLCSet|TLCEval|Permutations|SortSeq|RandomElement|Any|ToString)$/;
+
 function check({ translation, config, rt, steps, enabled, start, others }) {
   const { _dafny, Model } = rt;
   const F = Model.__default;
@@ -293,13 +322,7 @@ function check({ translation, config, rt, steps, enabled, start, others }) {
 
   const consts = [];
   if (translation.constants.length) {
-    const given = new Map(constantAssignments(config.constants).map((a) => [a.name, a]));
-    consts.push(Model.Constants.create_Constants(...translation.constants.map((c) => {
-      const a = given.get(c.name);
-      if (!a) throw new Error(`model.cfg gives no value for ${c.name}`);
-      if (a.op === '<-') throw new Error(`${c.name} <- ${a.value}: replacing a constant by a definition is not supported`);
-      return toDafny(parseValue(a.value), c.type, translation, rt);
-    })));
+    consts.push(Model.Constants.create_Constants(...constantValues(translation, config, rt)));
   }
   const holds = (name, ...args) => {
     const f = F[mangle(name)];

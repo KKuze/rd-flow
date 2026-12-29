@@ -106,7 +106,7 @@ module Model {
   ghost predicate Fresh(consts: Constants, pre: State, c: string) {
     FreshIn(consts, pre, pre.status, pre.hash, c)
   }
-  // NoCreditForUnseenContent — model.tla:234
+  // NoCreditForUnseenContent — model.tla:237
   ghost predicate NoCreditForUnseenContent(consts: Constants, pre: State) {
     (forall c: string {:nowarn} :: c in Checks(consts) ==> (Fresh(consts, pre, c) ==> (TLA.At(pre.examined, c) == Snapshot(consts, pre.content, c))))
   }
@@ -126,23 +126,23 @@ module Model {
   ghost predicate GateOpen(consts: Constants, pre: State, p: string) {
     GateOpenIn(consts, pre, pre.status, pre.hash, p)
   }
-  // NonPassingNeverOpens — model.tla:238
+  // NonPassingNeverOpens — model.tla:241
   ghost predicate NonPassingNeverOpens(consts: Constants, pre: State) {
     (forall p: string {:nowarn} :: p in Phases(consts) ==> (GateOpen(consts, pre, p) ==> (forall c: string {:nowarn} :: c in Gate(consts, p) ==> (TLA.At(pre.status, c) == TLA.At(Passing(consts), c)))))
   }
-  // EntrySound — model.tla:243
+  // EntrySound — model.tla:246
   ghost predicate EntrySound(consts: Constants, pre: State) {
     ((pre.phase in GatedPhases(consts)) ==> (pre.entry in {"open", "forced"}))
   }
-  // ClosedOnlyByValidate — model.tla:247
+  // ClosedOnlyByValidate — model.tla:250
   ghost predicate ClosedOnlyByValidate(consts: Constants, pre: State) {
     ((pre.phase == "validate") ==> (pre.entry == "open"))
   }
-  // OpenQuestionCloses — model.tla:251
+  // OpenQuestionCloses — model.tla:254
   ghost predicate OpenQuestionCloses(consts: Constants, pre: State) {
     (pre.asking ==> (forall p: string {:nowarn} :: p in GatedPhases(consts) ==> !(GateOpen(consts, pre, p))))
   }
-  // Inv — model.tla:279
+  // Inv — model.tla:282
   ghost predicate Inv(consts: Constants, pre: State) {
     (TypeOK(consts, pre) && NoCreditForUnseenContent(consts, pre) && NonPassingNeverOpens(consts, pre) && EntrySound(consts, pre) && ClosedOnlyByValidate(consts, pre) && OpenQuestionCloses(consts, pre))
   }
@@ -226,7 +226,7 @@ module Model {
   ghost function Verdicts(consts: Constants, c: string): set<string> {
     ({TLA.At(Passing(consts), c)} + NonPassing(consts))
   }
-  // Enter(p) — model.tla:203
+  // Enter(p) — model.tla:205
   ghost predicate Enter(consts: Constants, pre: State, post: State, p: string) {
     (((p in GatedPhases(consts)) ==> !(pre.asking)) && (post.phase == p) && (post.entry == (if GateOpen(consts, pre, p) then "open" else "forced")) && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.running == pre.running && post.asking == pre.asking))
   }
@@ -234,8 +234,8 @@ module Model {
   ghost function Enterable(consts: Constants): set<string> {
     (Phases(consts) - {"validate"})
   }
-  // Validate — model.tla:211
-  ghost predicate Validate(consts: Constants, pre: State, post: State) {
-    (GateOpen(consts, pre, "validate") && !(TLA.At(pre.status, "build") == "failed") && (post.phase == "validate") && (post.entry == "open") && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.running == pre.running && post.asking == pre.asking))
+  // Validate(uses) — model.tla:214
+  ghost predicate Validate(consts: Constants, pre: State, post: State, uses: bool) {
+    (GateOpen(consts, pre, "validate") && (uses ==> Fresh(consts, pre, "build")) && (post.phase == "validate") && (post.entry == "open") && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.running == pre.running && post.asking == pre.asking))
   }
 }

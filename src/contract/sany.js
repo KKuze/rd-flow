@@ -131,7 +131,7 @@ export function loadModule(xml) {
     return { names, tuple: !!child(el, 'tuple'), domain: domain ? node(domain) : null };
   }
 
-  const out = { module: rootName, variables: [], constants: [], defs: new Map(), assumes: [], files: new Map() };
+  const out = { module: rootName, variables: [], constants: [], defs: new Map(), assumes: [], files: new Map(), names: new Set() };
   // Where each of the model's own files ends, by module name.
   for (const el of byUid.values()) {
     if (el?.tag === 'ModuleNode' && !STANDARD.has(textOf(el, 'uniquename')) && locOf(el)?.file === textOf(el, 'uniquename')) out.files.set(textOf(el, 'uniquename'), locOf(el));
@@ -144,6 +144,7 @@ export function loadModule(xml) {
   for (const ref of root.children) {
     const uid = textOf(ref, 'UID');
     const el = byUid.get(uid);
+    if (uid && el) out.names.add(textOf(el, 'uniquename'));
     if (!uid || STANDARD.has(locOf(el)?.file)) continue;
     if (ref.tag === 'OpDeclNodeRef') {
       const decl = { name: textOf(el, 'uniquename'), arity: Number(textOf(el, 'arity') ?? 0), loc: locOf(el) };

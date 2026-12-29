@@ -8,8 +8,7 @@
 // belongs there. Each has to be written or deleted, and something other than
 // the template has to remain.
 
-import path from 'node:path';
-import { PKG_TEMPLATES } from './paths.js';
+import { templateSources } from './templates.js';
 import { readFile } from '../utils/fs.js';
 
 const ITEM = /^(\s*)(?:[-*+]|\d+[.)])(?:\s+(?:\[[ xX]\]\s*)?(.*))?$/;
@@ -17,8 +16,9 @@ const ID = /^(?:\*\*)?[A-Za-z]{1,5}\d+(?:\*\*)?[.:)]?(?:\*\*)?(?:\s+|$)/; // F1.
 const PARENTHESES = /^\((?:[^()]|\([^()]*\))*\)[.]?$/;
 
 // → [{ line, text }] for the lines left open, plus whether anything was written.
-export function unfilled(text, template) {
-  const original = templateLines(template);
+// `templates`: the texts it may have come from.
+export function unfilled(text, ...templates) {
+  const original = templateLines(templates.join('\n'));
   const open = [];
   let written = false;
   const lines = withoutHtmlComments(text).split(/\r?\n/);
@@ -60,8 +60,8 @@ function isOpen(lines, i, original) {
 const withoutHtmlComments = (text) => text.replace(/<!--[\s\S]*?(?:-->|$)/g, (c) => c.replace(/[^\r\n]/g, ''));
 
 // Problems of one document, as text for a blocker.
-export function placeholderProblems(file, name) {
-  const { open, written } = unfilled(readFile(file), readFile(path.join(PKG_TEMPLATES, name)));
+export function placeholderProblems(projectRoot, file, name) {
+  const { open, written } = unfilled(readFile(file), ...templateSources(projectRoot, name));
   if (!written) return [`${name} says nothing beyond its template`];
   if (!open.length) return [];
   const shown = open.slice(0, 5).map(({ line, text }) => `${line} \`${text.length > 40 ? `${text.slice(0, 39)}…` : text}\``).join(', ');

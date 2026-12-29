@@ -97,6 +97,8 @@ for (const [what, file, from, to, status] of [
   ['a constraint that excludes every state', 'cfg', 'INVARIANT Inv', 'INVARIANT Inv\nCONSTRAINT Nothing', 'failed'],
   ['no invariant or property', 'cfg', 'INVARIANT Inv', '', 'failed'],
   ['an initial state that cannot be', 'model', 'Init == n = 0', 'Init == n = 0 /\\ n = 1', 'failed'],
+  ['an action that never happens', 'model', 'Step(c) == /\\ n < Max', 'Step(c) == /\\ n > Max', 'failed'],
+  ['a part of Next that never happens', 'model', ') \\/ Reset', ") \\/ Reset \\/ (n > Max /\\ n' = 0 /\\ last' = last)", 'failed'],
   ['a run that stops early', 'model', "n' = n + 1", "n' = n + 1 /\\ TLCSet(\"exit\", TRUE)", 'error'],
 ]) {
   test(`tla check does not pass on ${what}`, () => {
@@ -108,6 +110,24 @@ for (const [what, file, from, to, status] of [
     assert.equal(r.status, status, r.summary);
   });
 }
+
+test('a model that cannot become a contract passes with a warning', () => {
+  writeCounterModel(p);
+  edit(p.tla.cfg, '{a, b}', '{a, Step}');
+  const r = tla.runCheck(root, SPEC);
+  assert.equal(r.status, 'passed', r.summary);
+  assert.match(r.summary, /will stop: .*the model value Step in model\.cfg has the name/);
+});
+
+test('a build for JavaScript needs nothing from the project', () => {
+  // This directory has no node_modules, and neither has any above it.
+  writeCounterModel(p);
+  fs.writeFileSync(p.dafny.spec, GOOD);
+  assert.equal(tla.runCheck(root, SPEC).status, 'passed');
+  assert.equal(dafny.runVerify(root, SPEC).status, 'verified');
+  const r = dafny.runBuild(root, SPEC, { target: 'js' });
+  assert.equal(r.status, 'built', r.summary);
+});
 
 test('a check that TLC cut short says so', () => {
   writeCounterModel(p);

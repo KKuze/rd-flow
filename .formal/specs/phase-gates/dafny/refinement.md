@@ -34,12 +34,13 @@ same by *fresh*, *gate open* and *a finished check moves the phase on*.
 | `Ask`, `Settle(left, answered)` | `Ask`, `Settle`, for a count that agrees with `asking` and `left` |
 | `FinishCheck(c, v)` | `Finish` → `AutoAdvance`, for every verdict `v` |
 | `Enter(p)`  | `Enter(s, p, force)`; the model's step is the one with `--force` |
-| `Validate`  | `ValidateSpec`; gate part only, artefact and mapping checks are file-system work and not modelled |
+| `Validate(uses)`  | `ValidateSpec(s, usesBuild)`; gate part only, artefact and mapping checks are file-system work and not modelled |
 
 Each operation also refuses exactly where the model has no step: a check that
 is already running, a verdict the check cannot give, `validate` as a target of
 `Enter`, an open question for `Enter` into a gated phase and for `StartBuild`, a closed
-gate or a failed build for `Validate` (decided by `ValidateSpec`).
+gate, or a build that is used and not fresh, for `Validate` (decided by
+`ValidateSpec`).
 
 Not in the contract, because the model leaves verdicts free: `InterpretTlc`,
 `InterpretDafnyVerify`, `InterpretDafnyBuild`, which compute them. They have
@@ -60,6 +61,7 @@ clean sources and a contract that agrees with TLC; that is tested
 | INV6 `AnswerNeedsNewCheck` | `AnswerNeedsNewCheck`, `AnswersOnlyGrow` |
 | CE2 (edited mid-run) | `StaleSnapshotNeverAdvances` |
 | F1 (what a Dafny result depends on) | `DafnyDependsOnBothInputs` |
+| F6 (what a build matters for) | `ValidateSound`, `UnusedBuildNeverBlocks` |
 | F3 (gate contents) | `GateRequirements`, `UngatedAlwaysOpen` |
 | D1 `AutoAdvanceOwnFresh` | `FinishSound` (`Fresh(s', c)` conjunct), `StaleSnapshotNeverAdvances` |
 | D2 `AutoAdvanceNeverRegresses` | `FinishNeverRegresses` |
@@ -110,6 +112,8 @@ are rejected (at least one proof obligation fails):
 | auto-advance not forward-only (pre-D2) | rejected by `FinishNeverRegresses` |
 | `--force` passes an open question, in `Enter` or in `StartBuild` (current files) | rejected by `OpenQuestionCloses` and `spec.dfy` |
 | answers not counted, or not part of what a TLA+ run records (current files) | rejected by `AnswerNeedsNewCheck` |
+| `ValidateSpec` ignores a used build, or requires one that is not used (current files) | rejected by `ValidateSound` / `UnusedBuildNeverBlocks` and `spec.dfy` |
+| TLC passes although an action never happened (current files) | rejected by `TlcPassedOnlyOnCompletedCheck` |
 | gate ignores open questions (added with F8, on the current files) | rejected by `GateAgrees` |
 
 ## Open obligations

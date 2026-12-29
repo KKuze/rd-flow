@@ -119,6 +119,8 @@ higher-order operators, priming a parameter that stands for a state expression
 types (`{0, "a"}`), sets of functions or subsets used as a value, and
 `Proc <- MCProc` in `model.cfg`.
 
+`tla check` already says when a model is outside this subset.
+
 TLA+ is untyped and Dafny is not, so types are inferred from use. If a type
 cannot be told, an invariant such as `TypeOK` settles it.
 

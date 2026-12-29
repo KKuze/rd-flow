@@ -6,7 +6,8 @@
 //   passed   — "Model checking completed. No error has been found.", every
 //              reachable state explored, and there was something to check
 //   failed   — a property was violated (TLC exit codes 10–14), or the run is
-//              vacuous: no states, or no INVARIANT / PROPERTY in model.cfg
+//              vacuous: no states, no INVARIANT / PROPERTY in model.cfg, or
+//              an action that never happened (nothing was checked about it)
 //   error    — spec/config parse error, crash, or unexpected output
 //   timeout  — exceeded the configured timeout
 //   skipped  — tlc not installed (the phase is *incomplete*, not passed)
@@ -18,12 +19,13 @@ import { specPaths } from './paths.js';
 import { writeRendered } from './templates.js';
 import { parseConfig } from '../contract/config.js';
 import { ensureDir, exists, readFile, writeFileSafe } from '../utils/fs.js';
+import { deriveContract } from './contract.js';
 import { readManifest, updateManifest } from './status.js';
 import { resolveTool } from './tools.js';
 import { toModuleName } from '../utils/names.js';
 import { redactPaths, runProcess } from './runner.js';
 import { timeoutMs } from './config.js';
-import { autoAdvance, origin } from './integrity.js';
+import { autoAdvance, moveForward, origin } from './integrity.js';
 
 // TLC's EC.ExitStatus violation codes.
 const TLC_VIOLATION = {
@@ -39,15 +41,14 @@ export function scaffold(projectRoot, name) {
   if (!readManifest(projectRoot, name)) throw new Error(`spec '${name}' not found`);
   ensureDir(p.tla.dir);
   const vars = { spec_name: name, module_name: toModuleName(name) };
-  writeRendered(p.tla.model, 'tla/model.tla', vars);
-  writeRendered(p.tla.cfg, 'tla/model.cfg', vars);
-  writeRendered(p.tla.properties, 'tla/properties.md', vars);
-  writeRendered(p.tla.report, 'tla/check-report.md', { ...vars, last_run: '(never)', status: 'pending', output: '(not yet executed)' });
+  const model = writeRendered(projectRoot, p.tla.model, 'tla/model.tla', vars);
+  writeRendered(projectRoot, p.tla.cfg, 'tla/model.cfg', vars);
+  writeRendered(projectRoot, p.tla.properties, 'tla/properties.md', vars);
+  writeRendered(projectRoot, p.tla.report, 'tla/check-report.md', { ...vars, last_run: '(never)', status: 'pending', output: '(not yet executed)' });
 
   updateManifest(projectRoot, name, (m) => {
-    m.artifacts.tla_model = 'draft';
-    m.current_phase = 'tla-model';
-    m.next_action = 'Refine TLA+ model, then run `rd-flow tla check <name>`.';
+    if (model.written) m.artifacts.tla_model = 'draft';
+    moveForward(m, 'tla-model', `Refine TLA+ model, then run \`rd-flow tla check ${name}\`.`);
   });
   return p.tla;
 }
@@ -68,6 +69,11 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
   const verdict = interpretTlc(run, invariants.length + properties.length);
   // Not every state was checked then, and nothing else would say so.
   if (verdict.status === 'passed' && limits.length) verdict.summary += `; only within ${limits.join(', ')}`;
+  // Not part of the verdict, which is TLC's: but `dafny scaffold` would stop at
+  // it, and the model is easier to change now than after more work on it.
+  const derived = verdict.status === 'passed' ? deriveContract(projectRoot, p, { timeoutMs: timeoutMs(projectRoot, 'dafny_verify') }) : {};
+  const obstacle = derived.status ? derived.summary : null;
+  if (obstacle) verdict.summary += `. But \`dafny scaffold\` will stop: ${obstacle}`;
   const stamp = new Date().toISOString();
 
   writeFileSafe(
@@ -91,6 +97,7 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
       // Gate re-evaluated against the files *now*: if the model was edited
       // while TLC ran, the result is already stale and the phase must not move.
       autoAdvance(projectRoot, name, m, 'dafny-refine', `Run \`rd-flow dafny scaffold ${name}\` to begin refinement.`, 'tla');
+      if (obstacle) m.next_action = `TLC found no error, but \`rd-flow dafny scaffold ${name}\` will stop: ${obstacle}`;
     } else if (verdict.status === 'skipped') {
       m.next_action = 'Install TLC (`rd-flow tools install --tool tla`) and re-run `rd-flow tla check`.';
     } else {
@@ -99,6 +106,10 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
   });
   return { ...verdict, report: p.tla.report };
 }
+
+// Minutes between coverage reports. TLC always gives one at the end, which is
+// the only one needed.
+const COVERAGE_INTERVAL = '100000';
 
 function invokeTLC(projectRoot, p, timeout) {
   // Prefer the project-local install at .formal/tools/bin/tlc; fall back to PATH.
@@ -113,7 +124,7 @@ function invokeTLC(projectRoot, p, timeout) {
   try {
     return runProcess(
       tlc,
-      ['-metadir', metadir, '-config', path.basename(p.tla.cfg), path.basename(p.tla.model)],
+      ['-metadir', metadir, '-coverage', COVERAGE_INTERVAL, '-config', path.basename(p.tla.cfg), path.basename(p.tla.model)],
       { timeoutMs: timeout, cwd: p.tla.dir, env: { RD_FLOW_JAVA_TMP: metadir } },
     );
   } finally {
@@ -151,6 +162,16 @@ export function interpretTlc(run, properties) {
     if (!(properties > 0)) {
       return { status: 'failed', summary: 'model.cfg names no INVARIANT or PROPERTY, so this run checked nothing', stats };
     }
+    const idle = actionsThatNeverHappened(out);
+    if (!idle) return { status: 'error', summary: 'tlc did not report which actions happened', stats };
+    if (idle.length) {
+      return {
+        status: 'failed',
+        summary: `no reachable state lets ${idle.join(', ')} happen, so nothing was checked about ${idle.length === 1 ? 'it' : 'them'}: `
+          + `correct the guard, enlarge the constants in model.cfg, or remove the action${statsText}`,
+        stats,
+      };
+    }
     return { status: 'passed', summary: `no error found${statsText}`, stats };
   }
   if (TLC_VIOLATION[run.exitCode]) {
@@ -165,6 +186,27 @@ export function interpretTlc(run, properties) {
     summary: `tlc exited with status ${run.exitCode}${firstError ? `: ${firstError}` : ''}`,
     stats,
   };
+}
+
+// From TLC's final coverage report: the actions of Next that no step took, as
+// text, or null when there is no such report. TLC gives each action a line
+//   <Withdraw line 9, col 1 to line 9, col 16 of module model>: 0:0
+// with the distinct and all states it led to; a part of Next that has no name
+// of its own goes by "Next", with its position in parentheses. An action used
+// in several places counts as one. What this does not show is a branch inside
+// an action that is never taken.
+export function actionsThatNeverHappened(out) {
+  const report = out.slice(out.lastIndexOf('The coverage statistics at'));
+  if (!report.startsWith('The coverage statistics at')) return null;
+  const taken = new Map();
+  const re = /^<(\S+) line (\d+), col \d+ to line \d+, col \d+ of module (\S+?)(?: \((\d+) (\d+) \d+ \d+\))?>: [\d,]+:([\d,]+)\s*$/gm;
+  let m;
+  while ((m = re.exec(report))) {
+    const [, name, line, module, partLine, partColumn, count] = m;
+    const where = partLine ? `the part of ${name} at ${module}.tla:${partLine}:${partColumn}` : `${name} (${module}.tla:${line})`;
+    taken.set(where, (taken.get(where) ?? 0) + Number(count.replace(/,/g, '')));
+  }
+  return [...taken].filter(([, n]) => n === 0).map(([where]) => where);
 }
 
 function parseTlcStats(out) {

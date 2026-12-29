@@ -7,7 +7,7 @@ export function ensureDir(dir) {
 
 export function writeFileSafe(file, content, { overwrite = false } = {}) {
   ensureDir(path.dirname(file));
-  if (!overwrite && fs.existsSync(file)) return { written: false, file };
+  if (!overwrite && fs.existsSync(file)) return { written: false, file, differs: !fs.readFileSync(file).equals(Buffer.from(content)) };
   fs.writeFileSync(file, content);
   return { written: true, file };
 }

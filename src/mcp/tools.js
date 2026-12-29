@@ -45,18 +45,18 @@ const VERDICT_NOTE =
 
 export const TOOLS = {
   workflow_init: {
-    description: 'Install rd-flow into the project: .formal/ skeleton, templates, rules and agent skills. Existing files are kept unless `force` is set.',
+    description: 'Install rd-flow into the project: .formal/ skeleton, templates, rules and agent skills. Existing files are kept unless `force` is set; `kept_but_different` lists those that are not what this version of rd-flow ships (edited, or older).',
     input: object({
       force: { type: 'boolean', description: 'Overwrite local edits to templates, rules and skills.' },
     }),
     annotations: DESTRUCTIVE,
     run: (root, { force }) => {
       const p = install(root, { force });
-      return { ok: true, project_root: p.root, formal: p.formal };
+      return { ok: true, project_root: p.root, formal: p.formal, kept_but_different: p.outdated };
     },
   },
   workflow_status: {
-    description: 'Manifest and check freshness for one spec, or for every spec when `name` is omitted. `current_phase` and `next_action` say where to resume.',
+    description: 'Manifest and check freshness for one spec, or for every spec when `name` is omitted. `current_phase` and `next_action` say where to resume. A spec that cannot be read has `error` instead.',
     input: object({ name: NAME }),
     annotations: READ_ONLY,
     run: (root, { name }) => workflow.status(root, name),
@@ -127,13 +127,13 @@ export const TOOLS = {
     run: (root, { name, id, reason }) => questions.withdraw(root, name, id, { reason }),
   },
   tla_scaffold: {
-    description: 'Write the TLA+ templates (model.tla, model.cfg, properties.md) for a spec. Existing files are kept.',
+    description: 'Write the TLA+ templates (model.tla, model.cfg, properties.md) for a spec. Existing files are kept, and a spec in a later phase stays there.',
     input: object({ name: NAME }, ['name']),
     annotations: ADDITIVE,
     run: (root, { name }) => tla.scaffold(root, name),
   },
   tla_check: {
-    description: `Model-check tla/model.tla with TLC and record the verdict. May take minutes. ${VERDICT_NOTE} Details are in the file at \`report\`.`,
+    description: `Model-check tla/model.tla with TLC and record the verdict. An action that never happens fails it. May take minutes. \`summary\` also says when no Dafny contract could be derived from the model. ${VERDICT_NOTE} Details are in the file at \`report\`.`,
     input: object({ name: NAME, timeout_seconds: TIMEOUT }, ['name']),
     annotations: ADDITIVE,
     killable: true,

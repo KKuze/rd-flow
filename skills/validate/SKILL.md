@@ -24,6 +24,8 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
      with the user, or delete lines that do not apply,
    - *gate not green* — re-run `rd-flow tla check <name>` or
      `rd-flow dafny verify <name>`,
+   - *cites the build output* — re-run `rd-flow dafny build <name> --target
+     <target>`; the mapped code has to come from the current sources,
    - *waiting for an answer* — show the question to the user; do not answer
      or withdraw it yourself to clear the blocker,
    - *does not cite Q…* — write the answer into `requirements.md` with its
@@ -59,4 +61,5 @@ after explaining which gate is closed. Overrides are recorded in
 
 ## Handoff
 
-The spec is closed. Future work on it re-enters at `discovery`.
+The spec is closed. Future work on it re-enters at `discovery`
+(`rd-flow advance <name> discovery`).

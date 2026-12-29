@@ -91,13 +91,13 @@ module RdFlowContract {
     outcome := PhaseGates.Enter(consts, pre, p);
   }
 
-  // Validate
-  method Validate(consts: Model.Constants, pre: Model.State) returns (outcome: TLA.Outcome<Model.State>)
+  // Validate(uses)
+  method Validate(consts: Model.Constants, pre: Model.State, uses: bool) returns (outcome: TLA.Outcome<Model.State>)
     requires Model.Assumptions(consts)
     requires Model.Invariant(consts, pre)
-    ensures outcome.Done? ==> Model.Validate(consts, pre, outcome.state)
-    ensures outcome.Refused? ==> !(exists next: Model.State :: Model.Validate(consts, pre, next))
+    ensures outcome.Done? ==> (uses in {false, true}) && Model.Validate(consts, pre, outcome.state, uses)
+    ensures outcome.Refused? ==> !((uses in {false, true}) && exists next: Model.State :: Model.Validate(consts, pre, next, uses))
   {
-    outcome := PhaseGates.Validate(consts, pre);
+    outcome := PhaseGates.Validate(consts, pre, uses);
   }
 }

@@ -10,7 +10,8 @@
   its contract is derived from the model; `dafny build` the Dafny sources.
   The tools that read a file count as part of it: replacing rd-flow's own
   rules, TLC or Dafny is like editing it. A TLC run also records how many
-  questions had been answered.
+  questions had been answered, and passes only if every action of the model
+  happened at least once.
 - F2. A check is fresh iff its verdict is the passing one (`passed` /
   `verified` / `built`) and what it recorded equals what a run would record
   now.
@@ -19,11 +20,14 @@
   Dafny. Other phases are ungated.
 - F4. Explicit transitions (`dafny scaffold`, `dafny build`, `impl scaffold`,
   `advance`) refuse a closed gate unless `--force`, which records an
-  override for the phase being entered.
+  override for the phase being entered. A scaffold run again in a later phase
+  leaves the phase alone; in particular it does not reopen a closed spec.
 - F5. Automatic transitions (a check succeeding moves `current_phase`
   forward) must obey the same gates.
 - F6. `validate` enters the `validate` phase only when its gate is open and
-  no attempted build ended unsuccessfully.
+  either no mapped code is output of `dafny build`, or the build for that
+  target is fresh. A build whose output is not mapped does not matter, whatever
+  became of it.
 - F7. Nothing else enters the `validate` phase, not even with `--force`.
 - F8. Questions about the requirements can be asked and settled at any time.
   While one is open, every gate of F3 is closed, and `--force` does not pass

@@ -19,7 +19,7 @@
   - Verdicts are nondeterministic (and a parameter of the action, so an
     implementation has to cope with each of them). "failed" represents every non-passing
     verdict the gates treat alike (failed / error / timeout); "skipped" is
-    kept distinct because validate tolerates a skipped build.
+    kept distinct because that is what a missing tool gives.
   - Phase transitions, explicit (scaffold / advance / build start, gated,
     --force allowed) and automatic (a passing check moves the phase on).
   - Questions about the requirements, reduced to whether any is open. Asking
@@ -197,6 +197,8 @@ FinishCheck(c, v) ==
                ELSE UNCHANGED <<phase, entry>>
     /\ UNCHANGED <<content, asking>>
 
+\* A scaffold run in a later phase than its own takes no step here: it leaves
+\* the phase alone.
 \* F4: `tla scaffold`, `dafny scaffold`, `impl scaffold`, `advance <p>`.
 \* A closed gate is refused unless --force, which records an override. A
 \* question is not passed by --force (F8). Never to `validate`, not even with --force (F7).
@@ -206,11 +208,12 @@ Enter(p) ==
     /\ entry' = IF GateOpen(p) THEN "open" ELSE "forced"
     /\ UNCHANGED <<content, status, hash, examined, running, asking>>
 
-\* F6: `rd-flow validate`, the only way into this phase, closes the spec when its gate is open and no
-\* attempted build ended unsuccessfully ("skipped" / "pending" are tolerated).
-Validate ==
+\* F6: `rd-flow validate`, the only way into this phase, closes the spec when its gate is open. `uses`:
+\* the mapped code includes the output of `dafny build`, which then has to be
+\* fresh; otherwise nothing about the build matters.
+Validate(uses) ==
     /\ GateOpen("validate")
-    /\ status["build"] # "failed"
+    /\ uses => Fresh("build")
     /\ phase' = "validate"
     /\ entry' = "open"
     /\ UNCHANGED <<content, status, hash, examined, running, asking>>
@@ -223,7 +226,7 @@ Next ==
     \/ StartBuild
     \/ \E c \in Checks : \E v \in Verdicts(c) : FinishCheck(c, v)
     \/ \E p \in Enterable : Enter(p)
-    \/ Validate
+    \/ \E uses \in BOOLEAN : Validate(uses)
 
 Spec == Init /\ [][Next]_vars
 
