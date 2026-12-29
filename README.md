@@ -32,6 +32,10 @@ It is a prototype: commands and file formats can still change.
 | Approval steps, order or job states | Plain create/read/update/delete without rules |
 | Locks, queues, retries, anything where the order of events matters | Performance, or how an external service behaves |
 
+rd-flow is strict on purpose: every open question and every failing check stops
+the work until it is settled, however small it is. If a feature does not need
+that, do not use rd-flow for it.
+
 You need to read and write a little TLA+ and Dafny, or let an agent write them
 and review the result. Only [part of TLA+](docs/contract.md#supported-tla) can
 be translated; rd-flow stops with an error at anything else.
