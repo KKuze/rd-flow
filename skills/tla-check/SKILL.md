@@ -21,8 +21,10 @@ description: Run TLC against an rd-flow TLA+ model and triage the result. Use on
    - `passed` → advance phase to `dafny-refine`.
    - `failed` → a property was violated (invariant, deadlock, liveness,
      assertion). Extract the counter-example, copy a minimal form into
-     `properties.md`, decide whether the model or the requirement is
-     wrong, and loop.
+     `properties.md`, and loop. If the model does not say what the
+     requirements say, fix it. If it does, ask the user: record the
+     counter-example as a question (`rd-flow question add`), show it and
+     wait for the answer.
    - `error` → TLC could not run the model (parse/semantic error, bad
      config, crash). Fix the `.tla` / `.cfg`; this is *not* a property
      violation.
@@ -34,10 +36,16 @@ description: Run TLC against an rd-flow TLA+ model and triage the result. Use on
 4. The module name inside `model.tla` must stay `model` (TLC requires it
    to match the file name).
 
+5. Before you move on, settle every question (`rd-flow question list
+   <name>`). After an answer, update `requirements.md` and the model, and
+   check again. If nothing was ever asked, go through "Finding the
+   questions" in `.formal/settings/rules/requirements.md` once more.
+
 ## Gates and `--force`
 
 rd-flow refuses to move a spec forward while a required check is not
-passing or is **stale** (its input files changed after the last run).
+passing or is **stale** (its input files changed after the last run), or
+while a question about the requirements is open.
 Never pass `--force` on your own initiative: ask the user first, and only
 after explaining which gate is closed. Overrides are recorded in
 `manifest.overrides`.

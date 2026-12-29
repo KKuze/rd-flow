@@ -1,6 +1,7 @@
 // The pure decision logic rd-flow actually runs, for `phase-gates`:
 //   - verdict interpreters  (src/services/tla.js, src/services/dafny.js)
 //   - freshness / gates     (src/services/integrity.js)
+//   - open questions       (src/services/questions.js)
 //   - every phase transition (tla.js, dafny.js, implementation.js,
 //                             workflow.js, validate.js)
 //
@@ -37,7 +38,8 @@ module Gates {
     dafny: CheckRecord,
     build: CheckRecord,
     phase: Phase,            // manifest.current_phase
-    overrides: seq<Phase>    // manifest.overrides (phase entered with --force)
+    overrides: seq<Phase>,   // manifest.overrides (phase entered with --force)
+    openQuestions: nat       // entries of manifest.questions with status 'open'
   )
 
   function Passing(c: Check): Status {
@@ -150,6 +152,7 @@ module Gates {
   }
 
   predicate GateOpen(s: State, p: Phase) {
+    (Gate(p) != {} ==> s.openQuestions == 0) &&
     (Tla   in Gate(p) ==> CheckSatisfied(s, Tla)) &&
     (Dafny in Gate(p) ==> CheckSatisfied(s, Dafny)) &&
     (Build in Gate(p) ==> CheckSatisfied(s, Build))
@@ -176,6 +179,15 @@ module Gates {
   // User edits an input file (any time, including mid-run).
   function Edit(s: State, tlaInput: Content, dfyInput: Content): State {
     s.(tlaInput := tlaInput, dfyInput := dfyInput)
+  }
+
+  // questions.add / questions.answer and withdraw. None = nothing to settle.
+  function Ask(s: State): State {
+    s.(openQuestions := s.openQuestions + 1)
+  }
+
+  function Settle(s: State): Option<State> {
+    if s.openQuestions == 0 then None else Some(s.(openQuestions := s.openQuestions - 1))
   }
 
   // enforceGate + set phase: `tla scaffold`, `dafny scaffold`,
@@ -268,6 +280,30 @@ module Gates {
     requires GateOpen(s, p)
     ensures p in {DafnyRefine, DafnyProve, DafnyBuild, Implement, Validate} ==> Fresh(s, Tla)
     ensures p in {DafnyBuild, Implement, Validate} ==> Fresh(s, Dafny)
+  {}
+
+  // --- INV5 OpenQuestionCloses
+
+  lemma OpenQuestionCloses(s: State, p: Phase)
+    requires s.openQuestions > 0
+    requires p in {DafnyRefine, DafnyProve, DafnyBuild, Implement, Validate}
+    ensures !GateOpen(s, p)
+    ensures Enter(s, p, false).None? && ValidateSpec(s).None? && StartBuild(s, false).None?
+  {}
+
+  lemma OpenQuestionNeverAdvances(s: State, c: Check, verdict: Status, snapshot: Hash)
+    requires s.openQuestions > 0
+    ensures Finish(s, c, verdict, snapshot).phase == s.phase
+  {}
+
+  // Asking and settling change neither a verdict nor the phase: the checks
+  // that were fresh still are, so answers alone never call for a new run.
+  lemma QuestionsKeepTheRest(s: State, c: Check)
+    ensures Fresh(Ask(s), c) <==> Fresh(s, c)
+    ensures Ask(s).phase == s.phase && Ask(s).overrides == s.overrides
+    ensures Settle(s).Some? ==> (Fresh(Settle(s).value, c) <==> Fresh(s, c)) &&
+      Settle(s).value.phase == s.phase && Settle(s).value.overrides == s.overrides
+    ensures Settle(Ask(s)) == Some(s)
   {}
 
   // A Dafny result does not outlive the model its contract came from.

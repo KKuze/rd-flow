@@ -28,6 +28,7 @@ test('v1 manifest written by the old emitter migrates to the current schema', ()
   assert.match(m.checks.tla.inputs_hash, /^sha256:036082a2/);
   assert.equal(m.checks.tla.summary, 'no error found (5517184 states generated, 367416 distinct)');
   assert.deepEqual(m.overrides, []);
+  assert.deepEqual(m.questions, []);
 });
 
 test('very old v1 manifest without overrides / validation gains defaults', () => {
@@ -48,7 +49,7 @@ test('round trip is lossless, including strings that look like other types', () 
   m.blockers = ['null', 'true', '- dash', 'a: b'];
   const back = parseManifest(serializeManifest(m));
   assert.deepEqual(back, m);
-  assert.match(serializeManifest(m), /^schema_version: 2\n/);
+  assert.match(serializeManifest(m), /^schema_version: 3\n/);
 });
 
 test('a manifest from a newer rd-flow is refused, not downgraded', () => {

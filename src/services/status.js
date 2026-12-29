@@ -93,6 +93,11 @@ function renderStatusMd(projectRoot, name, m) {
     if (changed.length) lines.push(`  - **Changed since the spec was closed**: ${changed.map((c) => c.file).join(', ')}`);
   }
   lines.push('');
+  if (m.questions.length) {
+    lines.push('## Questions');
+    for (const q of m.questions) lines.push(...renderQuestion(q));
+    lines.push('');
+  }
   lines.push('## Blockers');
   if (!m.blockers?.length) lines.push('- (none)');
   else for (const b of m.blockers) lines.push(`- ${b}`);
@@ -107,3 +112,14 @@ function renderStatusMd(projectRoot, name, m) {
   lines.push('');
   writeFileSafe(p.statusMd, lines.join('\n'), { overwrite: true });
 }
+
+// Markdown lines for one question, for status.md and `question list`.
+export function renderQuestion(q) {
+  const lines = [`- **${q.id}** (${q.status}) ${indent(q.question)}`, `  - Example: ${indent(q.example)}`];
+  q.options.forEach((o, i) => lines.push(`  - Option ${i + 1}${q.recommended === i + 1 ? ' (recommended)' : ''}: ${indent(o)}`));
+  if (q.status === 'answered') lines.push(`  - Answer (${q.answered_by}): ${indent(q.answer)}`);
+  if (q.status === 'withdrawn') lines.push(`  - Withdrawn: ${indent(q.reason)}`);
+  return lines;
+}
+
+const indent = (s) => s.replace(/\n/g, '\n    ');

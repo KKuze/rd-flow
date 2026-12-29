@@ -21,6 +21,10 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
      real `file:line` and a real spec symbol,
    - *gate not green* — re-run `rd-flow tla check <name>` or
      `rd-flow dafny verify <name>`,
+   - *waiting for an answer* — show the question to the user; do not answer
+     or withdraw it yourself to clear the blocker,
+   - *does not cite Q…* — write the answer into `requirements.md` with its
+     id, and check that model and code follow it,
    - *check is stale* — the artefact changed after it was checked
      (input hash mismatch); re-run that check,
    - *changed / mapped / no longer mapped since the spec was closed* — re-read
@@ -40,7 +44,8 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
 ## Gates and `--force`
 
 rd-flow refuses to move a spec forward while a required check is not
-passing or is **stale** (its input files changed after the last run).
+passing or is **stale** (its input files changed after the last run), or
+while a question about the requirements is open.
 Never pass `--force` on your own initiative: ask the user first, and only
 after explaining which gate is closed. Overrides are recorded in
 `manifest.overrides`.

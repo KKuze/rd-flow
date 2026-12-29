@@ -17,7 +17,9 @@ mechanical verification gates**:
 - **TLA+** carries the *abstract* behavioural spec.
 - **Dafny** carries the implementation of that model, proved against a
   contract that is translated from it (`src/contract/`, see `contract.md`).
-- Implementation only begins after both have been checked.
+- **Questions** hold what the request leaves open, each with an example.
+- Implementation only begins after both have been checked and every question
+  is settled.
 
 ## Layered design
 

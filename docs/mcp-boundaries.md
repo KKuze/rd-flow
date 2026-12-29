@@ -28,6 +28,10 @@ take no path argument, so an agent cannot reach another project through it.
 | `workflow_advance`        | `services/workflow.advance`        | Gated; `force` records an override. |
 | `spec_create`             | `services/spec.createSpec`         | Fails on duplicate. |
 | `spec_list`               | `services/spec.listSpecs`          |  |
+| `question_add`            | `services/questions.add`           | Closes the gates from `dafny-refine` on. |
+| `question_list`           | `services/questions.list`          |  |
+| `question_answer`         | `services/questions.answer`        | For the user's answer, not the agent's guess. |
+| `question_withdraw`       | `services/questions.withdraw`      | The reason ends up in the validation report. |
 | `tla_scaffold`            | `services/tla.scaffold`            |  |
 | `tla_check`               | `services/tla.runCheck`            | `skipped` if TLC is absent. |
 | `dafny_scaffold`          | `services/dafny.scaffold`          | Gated. |

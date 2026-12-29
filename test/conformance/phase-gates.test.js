@@ -11,8 +11,9 @@
 //   enforceGate(..., force)   ≡ Enter            (refused / overridden)
 //   inputsHash(...)           ≡ CurrentInput     (which edits it notices)
 //   autoAdvance(..., check)   ≡ AutoAdvance
+//   questions.add / answer / withdraw ≡ Ask / Settle
 //
-// Together with the Dafny proofs this ties the proven properties (INV1–3,
+// Together with the Dafny proofs this ties the proven properties (INV1–3, INV5,
 // verdict soundness) to the code that actually runs.
 
 import { test, before, after } from 'node:test';
@@ -29,6 +30,8 @@ import { evaluateGate, enforceGate, autoAdvance, inputsHash } from '../../src/se
 import { install } from '../../src/installer/install.js';
 import { createSpec } from '../../src/services/spec.js';
 import { specPaths } from '../../src/services/paths.js';
+import * as questions from '../../src/services/questions.js';
+import { readManifest } from '../../src/services/status.js';
 import * as workflow from '../../src/services/workflow.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -139,8 +142,8 @@ const CONTENT = {
 let H;
 const WORLDS = [0, 1, 2, 3];
 const dfyHash = (check, i) => F.CurrentInput(dState(i & 1, i >> 1), dCheck(check));
-const dState = (t, d, recs = [], phase = 'discovery') => PG.State.create_State(str(`t${t}`), str(`d${d}`),
-  ...[0, 1, 2].map((i) => recs[i] ?? PG.CheckRecord.create_CheckRecord(dStatus('pending'), none())), dPhase(phase), D.Seq.of());
+const dState = (t, d, recs = [], phase = 'discovery', open = 0) => PG.State.create_State(str(`t${t}`), str(`d${d}`),
+  ...[0, 1, 2].map((i) => recs[i] ?? PG.CheckRecord.create_CheckRecord(dStatus('pending'), none())), dPhase(phase), D.Seq.of(), int(open));
 
 function writeInputs(t, d) {
   const p = specPaths(root, NAME);
@@ -192,9 +195,16 @@ function* records(check, statuses) {
   for (const status of statuses) for (const h of [null, ...DISTINCT[check]]) yield { status, h };
 }
 
+// manifest.questions, and how many of them are open. evaluateGate gets the
+// mixed lists; the tests that go through it get none and a single open one.
+const question = (status, i) => ({ id: `Q${i + 1}`, status });
+const QUESTIONS = [['answered', 'withdrawn'], ['answered', 'open', 'open']];
+const openIn = (qs) => qs.filter((q) => q === 'open').length;
+
 // Enumerate (inputs, tla record, dafny record, build record) and hand each
 // world to `fn(jsManifest, dafnyState, label)`, with inputs written to disk.
-function forEachWorld(fn) {
+// `questionSets`: which lists of questions to combine each of them with.
+function forEachWorld(fn, questionSets = [[], ['open']]) {
   let worlds = 0;
   for (const t of [0, 1]) {
     for (const d of [0, 1]) {
@@ -205,20 +215,23 @@ function forEachWorld(fn) {
             const jsRec = (r, hashes, extra = {}) => ({
               status: r.status, last_run: null, summary: '', inputs_hash: r.h === null ? null : hashes[r.h], ...extra,
             });
-            const manifest = {
-              spec: NAME,
-              current_phase: 'discovery',
-              checks: {
-                tla: jsRec(tr, H.tla),
-                dafny: jsRec(dr, H.dafny),
-                dafny_build: jsRec(br, H.dafny_build, { target: 'js' }),
-              },
-              overrides: [],
-            };
             const dRec = (check, r) => PG.CheckRecord.create_CheckRecord(dStatus(r.status), r.h === null ? none() : some(dfyHash(check, r.h)));
-            const state = dState(t, d, [dRec('tla', tr), dRec('dafny', dr), dRec('dafny_build', br)]);
-            fn(manifest, state, `in=(${t},${d}) tla=${JSON.stringify(tr)} dafny=${JSON.stringify(dr)} build=${JSON.stringify(br)}`);
-            worlds++;
+            for (const qs of questionSets) {
+              const manifest = {
+                spec: NAME,
+                current_phase: 'discovery',
+                checks: {
+                  tla: jsRec(tr, H.tla),
+                  dafny: jsRec(dr, H.dafny),
+                  dafny_build: jsRec(br, H.dafny_build, { target: 'js' }),
+                },
+                questions: qs.map(question),
+                overrides: [],
+              };
+              const state = dState(t, d, [dRec('tla', tr), dRec('dafny', dr), dRec('dafny_build', br)], 'discovery', openIn(qs));
+              fn(manifest, state, `in=(${t},${d}) tla=${JSON.stringify(tr)} dafny=${JSON.stringify(dr)} build=${JSON.stringify(br)} questions=${qs}`);
+              worlds++;
+            }
           }
         }
       }
@@ -234,9 +247,33 @@ test('evaluateGate ≡ GateOpen, for every phase', () => {
       assert.equal(evaluateGate(root, NAME, phase, m).ok, F.GateOpen(s, dPhase(phase)), `${phase} ${label}`);
       cases++;
     }
-  });
-  assert.equal(worlds, 4 * 18 * 30 * 9);
+  }, QUESTIONS);
+  assert.equal(worlds, 4 * 18 * 30 * 9 * QUESTIONS.length);
   assert.equal(cases, worlds * PHASES.length);
+});
+
+test('questions.add / answer / withdraw ≡ Ask / Settle', () => {
+  const NEW = { question: 'q', example: 'e', options: ['a', 'b'] };
+  let s = dState(0, 0);
+  const step = (next, label) => {
+    s = next;
+    const open = readManifest(root, NAME).questions.filter((q) => q.status === 'open').length;
+    assert.equal(open, s.dtor_openQuestions.toNumber(), label);
+  };
+  for (let i = 0; i < 3; i++) {
+    questions.add(root, NAME, NEW);
+    step(F.Ask(s), `ask ${i}`);
+  }
+  questions.answer(root, NAME, 'Q2', { answer: 'a', by: 'x' });
+  step(F.Settle(s).dtor_value, 'answer Q2');
+  assert.throws(() => questions.answer(root, NAME, 'Q2', { answer: 'a', by: 'x' }));
+  step(s, 'settling twice changes nothing');
+  questions.withdraw(root, NAME, 'Q1', { reason: 'r' });
+  step(F.Settle(s).dtor_value, 'withdraw Q1');
+  questions.answer(root, NAME, 'Q3', { answer: 'a', by: 'x' });
+  step(F.Settle(s).dtor_value, 'answer Q3');
+  assert.equal(F.Settle(s).is_None, true);
+  assert.throws(() => questions.withdraw(root, NAME, 'Q3', { reason: 'r' }));
 });
 
 test('enforceGate ≡ Enter (refused / allowed / overridden)', () => {
@@ -265,7 +302,7 @@ test('autoAdvance ≡ AutoAdvance (incl. D1 stale build, D2 forward only)', () =
   const FROM = ['discovery', 'dafny-refine', 'dafny-build', 'implement', 'validate'];
   forEachWorld((m, s, label) => {
     for (const from of FROM) {
-      const sFrom = PG.State.create_State(s.dtor_tlaInput, s.dtor_dfyInput, s.dtor_tla, s.dtor_dafny, s.dtor_build, dPhase(from), s.dtor_overrides);
+      const sFrom = PG.State.create_State(s.dtor_tlaInput, s.dtor_dfyInput, s.dtor_tla, s.dtor_dafny, s.dtor_build, dPhase(from), s.dtor_overrides, s.dtor_openQuestions);
       for (const [check, target] of Object.entries(TARGET)) {
         const jsM = { ...structuredClone(m), current_phase: from };
         autoAdvance(root, NAME, jsM, target, 'next', check);

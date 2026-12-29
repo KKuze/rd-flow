@@ -26,6 +26,10 @@
 - A1.
 - A2.
 
-## Open questions
+## Decisions
 
-- (list)
+Questions about what is meant are kept by rd-flow, not here: `rd-flow question
+add {{spec_name}}`, then `rd-flow question list {{spec_name}}`. Once one is
+answered, write what was decided above or below, with its id.
+
+- (question id: what was decided)

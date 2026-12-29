@@ -1,15 +1,15 @@
 # Dafny Proof Report — phase-gates
 
 - Status: **verified**
-- Last run: 2026-12-28T16:54:38.506Z
-- Summary: 109 verified, 0 errors; contract agrees with TLC on 250 of 1042020 states and 2982 steps (sampled)
+- Last run: 2026-12-29T10:08:13.498Z
+- Summary: 123 verified, 0 errors; contract agrees with TLC on 250 of 2084040 states and 3474 steps (sampled)
 - Exit code: 0
-- Duration: 52.4s
+- Duration: 79.3s
 
 ## stdout
 ```
 
-Dafny program verifier finished with 109 verified, 0 errors
+Dafny program verifier finished with 123 verified, 0 errors
 
 ```
 

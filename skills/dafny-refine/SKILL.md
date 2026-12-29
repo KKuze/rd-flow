@@ -28,7 +28,8 @@ description: Implement the Dafny contract that rd-flow derives from a TLA+ spec.
 ## Gates and `--force`
 
 rd-flow refuses to move a spec forward while a required check is not
-passing or is **stale** (its input files changed after the last run).
+passing or is **stale** (its input files changed after the last run), or
+while a question about the requirements is open.
 Never pass `--force` on your own initiative: ask the user first, and only
 after explaining which gate is closed. Overrides are recorded in
 `manifest.overrides`.

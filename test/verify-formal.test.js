@@ -112,7 +112,7 @@ test('a failing check shows the tool output and later specs still run', () => {
 test('an unreadable manifest is reported and later specs still run', () => {
   const p = addSpec('a');
   addSpec('b');
-  fs.writeFileSync(p.manifestYaml, 'schema_version: 2\n');
+  fs.writeFileSync(p.manifestYaml, 'schema_version: 3\n');
   const r = verify();
   assert.equal(r.code, 1);
   assert.match(r.out, /FAIL manifest/);

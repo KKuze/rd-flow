@@ -15,11 +15,18 @@ One line per property in `model.tla`, linked to `requirements.md`.
   a recorded `--force` override; never silently.
 - `ClosedOnlyByValidate` (INV4) — the `validate` phase is entered through its
   open gate only; an override never closes a spec (F7).
+- `OpenQuestionCloses` (INV5) — while a question is open, no gated phase has
+  an open gate.
 - `Inv` — conjunction of the above; the invariant in `model.cfg`.
 - `AutoAdvanceOwnFresh` (action property, D1) — a check that moves the
   phase on finishing is itself fresh afterwards.
 - `AutoAdvanceNeverRegresses` (action property, D2) — finishing a check
   never moves the phase backwards.
+- `NoEntryWhileAsking` (action property, INV5) — while a question is open, no
+  step enters a gated phase, except one with a recorded override. Unlike
+  `OpenQuestionCloses` it also catches a transition that does not ask the
+  gate: TLC violates it in 4 steps if `open` in `FinishCheck` looks at the
+  checks only.
 
 ## Liveness
 
@@ -35,7 +42,9 @@ so the model is not vacuous.
 - Non-passing verdicts collapsed to `failed` (= failed/error/timeout) and
   `skipped`.
 - Ungated phases collapsed to `tla-model`.
-- Result: 14,875,156 states generated, 1,042,020 distinct, no error.
+- Questions reduced to whether any is open (`asking`); `Settle(left)` leaves
+  others open or not.
+- Result: 33,909,388 states generated, 2,084,040 distinct, no error.
 
 ## Counter-example bank
 

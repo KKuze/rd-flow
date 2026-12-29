@@ -5,6 +5,9 @@
 // passing TLC run and the result becomes *stale*, which closes every gate
 // that depends on it.
 //
+// An open question about the requirements (questions.js) closes the same
+// gates: a proof about a guessed reading is not worth having.
+//
 // Gates are enforced on transitions that move the spec forward (scaffolds,
 // `dafny build`, `advance`). Running a check is always allowed.
 
@@ -94,6 +97,11 @@ export function freshness(projectRoot, name, manifest) {
   return out;
 }
 
+// Ids of the questions still waiting for an answer.
+export function openQuestions(manifest) {
+  return (manifest?.questions ?? []).filter((q) => q.status === 'open').map((q) => q.id);
+}
+
 export function evaluateGate(projectRoot, name, phase, manifest) {
   const required = GATES[phase] || [];
   const fr = freshness(projectRoot, name, manifest);
@@ -103,6 +111,8 @@ export function evaluateGate(projectRoot, name, phase, manifest) {
     if (!f.passing) unmet.push(`${check} is '${f.status}' (needs '${PASSING[check]}')`);
     else if (f.stale) unmet.push(`${check} result is stale (inputs changed since last run)`);
   }
+  const open = phase in GATES ? openQuestions(manifest) : [];
+  if (open.length) unmet.push(`waiting for an answer to ${open.join(', ')} (see \`rd-flow question list ${name}\`)`);
   return { phase, ok: unmet.length === 0, required, unmet };
 }
 
@@ -120,7 +130,7 @@ export function enforceGate(projectRoot, name, phase, manifest, { force = false 
     throw new Error(
       `gate for '${phase}' not satisfied for spec '${name}':\n` +
       gate.unmet.map((u) => `  - ${u}`).join('\n') +
-      `\nre-run the failing check(s), or pass --force to override (recorded in manifest.overrides)`,
+      `\nre-run the failing check(s) or get the open questions answered, or pass --force to override (recorded in manifest.overrides)`,
     );
   }
   return { ...gate, overridden: true };
