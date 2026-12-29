@@ -316,6 +316,8 @@ rd-flow dafny build account --target py   # generate code (cs, java, go, js, py,
 rd-flow help                # everything else
 ```
 
+- `tla check` fails not only when a rule is broken, but also when an action of
+  the model never happens, because then nothing was checked about it.
 - A step opens only when the checks before it have passed and no question is
   open. A result is out of date once a checked file, rd-flow or one of the tools
   changes, or a question is answered, until you run the check again.
@@ -323,6 +325,9 @@ rd-flow help                # everything else
   skip an open question.
 - Checks and `validate` exit with 1 unless they succeed, so they work in CI. A
   missing tool counts as `skipped`, which is not a success.
+- Generated code counts only if a row of `mapping.md` cites it. It then has to
+  come from a current build, or `validate` fails. JavaScript output needs the
+  npm package `bignumber.js` in your project when it runs.
 
 [docs/workflow.md](docs/workflow.md) describes every step.
 
@@ -358,7 +363,8 @@ rd-flow tools install --tool tla --force
 
 `init --force` replaces the copied files in `.formal/settings/` and
 `.claude/skills/`. If you edited them, commit first so that you can bring your
-changes back. Your specifications are not touched.
+changes back. Without `--force`, `init` keeps them and lists those that differ
+from the new version. Your specifications are not touched.
 
 Results from before the update no longer count if the update changed how rd-flow
 checks. `rd-flow status` shows which. Run the checks again, and close the
@@ -389,7 +395,7 @@ rd-flow dafny verify <name>
 ```
 .formal/
   config.json          timeouts and bookkeeping
-  settings/            templates and rules, yours to adapt
+  settings/            templates for new files, and rules; yours to adapt
   specs/<name>/        one folder per specification: requirements, tla/, dafny/,
                        implementation/, reports and status
   steering/            optional notes for the whole project

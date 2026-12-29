@@ -9,7 +9,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { specPaths } from './paths.js';
+import { projectPaths, specPaths } from './paths.js';
 import { exists, readFile } from '../utils/fs.js';
 import { withoutComments } from '../contract/source.js';
 import { stripTlaComments } from '../contract/config.js';
@@ -121,8 +121,8 @@ function resolveArtefactRef(p, ref) {
 // `src/ledger.js:42` or `src/ledger.js::deposit` → a file relative to the
 // project root, plus the place in it. A file alone is not enough: any file
 // would do. The line must have something on it, the symbol must occur. It has
-// to be code of this project, so not the specification pointing at itself;
-// Dafny's compiled output counts.
+// to be code of this project, so not a specification pointing at itself or at
+// another one; this spec's compiled Dafny output counts.
 //
 // Whether the place has anything to do with the spec is not checked here.
 function resolveCodeRef(projectRoot, p, ref) {
@@ -131,8 +131,8 @@ function resolveCodeRef(projectRoot, p, ref) {
   const relPath = m ? m[1] : beforeSymbol;
   const abs = path.resolve(projectRoot, relPath);
   if (!isInside(projectRoot, abs)) return { ok: false, reason: `code location '${relPath}' is outside the project` };
-  if (isInside(p.root, abs) && !isInside(p.dafny.outDir, abs)) {
-    return { ok: false, reason: `code location '${relPath}' is part of the specification, not code that realises it` };
+  if (isInside(projectPaths(projectRoot).specs, abs) && !isInside(p.dafny.outDir, abs)) {
+    return { ok: false, reason: `code location '${relPath}' is part of ${isInside(p.root, abs) ? 'the' : 'another'} specification, not code that realises it` };
   }
   if (!exists(abs) || !fs.statSync(abs).isFile()) {
     return { ok: false, reason: `code location '${relPath}' does not exist` };

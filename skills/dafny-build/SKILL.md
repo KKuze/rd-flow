@@ -36,15 +36,15 @@ description: Compile a verified Dafny spec to a target language (cs, java, go, j
      supported by the chosen backend.
 5. If `built`, append the output path(s) to
    `implementation/mapping.md` so the `validate` phase can trace from
-   spec → emitted code → final code.
+   spec → emitted code → final code. For `js`, add `bignumber.js` to the
+   project's dependencies.
 
 ## Skipping this phase
 
 If the team prefers a fully hand-written implementation, run
 `rd-flow advance <name> implement` instead (the gate still requires a
 fresh TLA+ pass and Dafny verification). Record the decision in a
-new `blockers` entry on `manifest.yaml` or a one-line note in
-`refinement.md` so future readers know why.
+one-line note in `refinement.md` so future readers know why.
 
 ## Gates and `--force`
 

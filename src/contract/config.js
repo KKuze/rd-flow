@@ -32,11 +32,19 @@ export function parseConfig(text) {
 
 // "Max = 3  None = None  Proc <- MCProc" → [{ name, op: '=' | '<-', value }]
 export function constantAssignments(text) {
-  const re = /([A-Za-z_][A-Za-z0-9_]*)\s*(=|<-)/g;
+  const re = /"(?:\\.|[^"\\\n])*"|([A-Za-z_][A-Za-z0-9_]*)\s*(=|<-)/g;
   const heads = [];
   let m;
-  while ((m = re.exec(text))) heads.push({ name: m[1], op: m[2], start: m.index, body: re.lastIndex });
+  while ((m = re.exec(text))) if (m[1]) heads.push({ name: m[1], op: m[2], start: m.index, body: re.lastIndex });
   return heads.map((h, i) => ({ name: h.name, op: h.op, value: text.slice(h.body, heads[i + 1]?.start ?? text.length).trim() }));
+}
+
+// Model values written only inside other values, e.g. Procs = {p1, p2}.
+export function innerModelValues(assignments) {
+  const known = new Set(assignments.map((a) => a.name));
+  return new Set(assignments.filter((a) => a.op === '=')
+    .flatMap((a) => a.value.replace(/"(?:\\.|[^"\\\n])*"/g, '').match(/[A-Za-z_]\w*/g) ?? [])
+    .filter((v) => !known.has(v) && v !== 'TRUE' && v !== 'FALSE'));
 }
 
 // Blanks `\* …` and nested `(* … *)` comments; strings are left alone.

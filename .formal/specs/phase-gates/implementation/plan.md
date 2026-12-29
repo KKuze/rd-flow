@@ -38,6 +38,11 @@ make it conform.
    `--force`.
 7. An answer makes earlier TLA+ results stale (F9), and so does a change of
    the tools (F1).
+8. `validate` looks at the build only where mapped code comes from it, and then
+   it has to be fresh (F6). Before, a failed build nobody used blocked for
+   good, and a stale one that was used did not.
+9. A TLC run in which an action never happens fails (F1).
+10. The scaffolds move the phase forward only (F4).
 
 ## Test strategy
 
@@ -46,7 +51,7 @@ make it conform.
   a complete finite input space: every run kind × 19 exit codes × output
   variants for the interpreters; 32,400 manifests on real files × 9 phases
   for `evaluateGate`; the same × force for `enforceGate`; × 5 current phases
-  × 3 checks for `autoAdvance`; all of them with and without open questions. It also fails if `out/js` is stale relative
+  × 3 checks for `autoAdvance`; × used or not for the build in `validate`; all of them with and without open questions. It also fails if `out/js` is stale relative
   to the Dafny files (rd-flow's own staleness check).
 - **Counter-example replays (TLA+ → tests)**: `test/phase-gates.test.js`
   replays CE1–CE3, D1 and D2 against the real services, asserting INV3.

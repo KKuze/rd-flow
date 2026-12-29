@@ -20,11 +20,13 @@
 // Properties we guarantee:
 //   - Idempotent: re-running `install` with the same version is a no-op;
 //                 re-running with a different version refuses unless --force.
-//   - Transactional: any failure during install rolls back every file or
-//                    directory created during the call. Pre-existing files
-//                    are left untouched.
-//   - Self-describing: `install-log.json` is enough to fully uninstall.
-//                      `uninstall` only touches paths it sees in the log.
+//   - Transactional: a new version is downloaded, verified and unpacked next to
+//                    the old one, which is replaced last. If anything fails the
+//                    old one is still there. Files rd-flow did not install are
+//                    left untouched.
+//   - Self-describing: `install-log.json` is enough to fully uninstall, also
+//                      after the project was moved. `uninstall` only touches
+//                      paths it sees in the log, below .formal/tools.
 //
 // Java is a hard prerequisite for TLA+. We *probe* it but do not install
 // it ourselves — installing a JVM is a platform-specific rabbit hole we
@@ -113,10 +115,12 @@ function writeLog(projectRoot, log) {
 // ------------------------------------------------------------------ status
 export function status(projectRoot) {
   const log = readLog(projectRoot);
-  return {
-    tla: log.tools.tla ? { installed: true, ...log.tools.tla } : { installed: false },
-    dafny: log.tools.dafny ? { installed: true, ...log.tools.dafny } : { installed: false },
+  const one = (entry) => {
+    if (!entry) return { installed: false };
+    const missing = missingFiles(projectRoot, entry).length;
+    return { installed: !missing, ...entry, ...(missing && { problem: `${missing} of its files are missing; run \`rd-flow tools install\`` }) };
   };
+  return { tla: one(log.tools.tla), dafny: one(log.tools.dafny) };
 }
 
 // ------------------------------------------------------------------ install
@@ -145,169 +149,130 @@ export async function install(projectRoot, opts = {}) {
 }
 
 async function installTla(projectRoot, { force, version, checksum = {} }) {
-  const log = readLog(projectRoot);
-  const existing = log.tools.tla;
-  if (existing && !force) {
-    if (existing.version === version) {
-      info(`tla ${version} already installed (no change)`);
-      return { status: 'already-installed', version };
-    }
-    throw new Error(
-      `tla already installed at version ${existing.version}; pass --force to reinstall as ${version}`,
-    );
-  }
-
+  if (nothingToDo(projectRoot, 'tla', version, force)) return { status: 'already-installed', version };
   if (!hasBinary('java')) {
     throw new Error('java not found on PATH — install a JRE (e.g. `brew install openjdk`) then retry');
   }
-  if (existing && force) uninstallEntry(projectRoot, 'tla');
-
-  const tx = new Tx();
-  try {
-    const tla = path.join(toolsDir(projectRoot), 'tla');
-    const bin = binDir(projectRoot);
-    tx.mkdirIfNew(toolsDir(projectRoot));
-    tx.mkdirIfNew(tla);
-    tx.mkdirIfNew(bin);
-
+  return replaceInstall(projectRoot, 'tla', version, async (staging) => {
     const expected = await expectedChecksum('tla', version, 'tla2tools.jar', checksum);
     info(`downloading tla2tools.jar v${version}`);
-    const jar = path.join(tla, 'tla2tools.jar');
-    tx.fileWritten(jar);
-    const sha256 = await download(TLA_URL(version), jar);
+    const sha256 = await download(TLA_URL(version), path.join(staging, 'tla', 'tla2tools.jar'));
     verifyChecksum('tla2tools.jar', expected, sha256);
-    step(`wrote ${path.relative(projectRoot, jar)}`);
-
-    const verFile = path.join(tla, 'VERSION');
-    fs.writeFileSync(verFile, version + '\n');
-    tx.fileWritten(verFile);
-
-    const tlc = path.join(bin, 'tlc');
-    fs.writeFileSync(tlc, [
-      '#!/usr/bin/env bash',
-      'set -e',
-      'DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+    fs.writeFileSync(path.join(staging, 'tla', 'VERSION'), version + '\n');
+    writeWrapper(staging, 'tlc', [
       // Both TLA+ tools unpack the standard modules into Java's temp directory
       // and delete them when done, under names that every run shares.
       'exec java ${RD_FLOW_JAVA_TMP:+"-Djava.io.tmpdir=$RD_FLOW_JAVA_TMP"} -XX:+UseParallelGC -cp "$DIR/../tla/tla2tools.jar" tlc2.TLC "$@"',
-      '',
-    ].join('\n'));
-    fs.chmodSync(tlc, 0o755);
-    tx.fileWritten(tlc);
-    step(`installed wrapper ${path.relative(projectRoot, tlc)}`);
-
-    // Commit
-    const log2 = readLog(projectRoot);
-    log2.tools.tla = {
-      installed_at: new Date().toISOString(),
-      version,
-      sha256,
-      checksum_source: expected.source,
-      files: tx.files,
-      dirs: tx.dirs,
-    };
-    writeLog(projectRoot, log2);
-    return { status: 'installed', version, bin: tlc };
-  } catch (err) {
-    warn(`tla install failed (${err.message}); rolling back`);
-    tx.rollback();
-    throw err;
-  }
+    ]);
+    return { sha256, checksum_source: expected.source };
+  });
 }
 
 async function installDafny(projectRoot, { force, version, platform, checksum = {} }) {
-  const log = readLog(projectRoot);
-  const existing = log.tools.dafny;
-  if (existing && !force) {
-    if (existing.version === version) {
-      info(`dafny ${version} already installed (no change)`);
-      return { status: 'already-installed', version };
-    }
-    throw new Error(
-      `dafny already installed at version ${existing.version}; pass --force to reinstall as ${version}`,
-    );
-  }
-
+  if (nothingToDo(projectRoot, 'dafny', version, force)) return { status: 'already-installed', version };
   if (!hasBinary('unzip')) {
     throw new Error('unzip not found on PATH — install it (e.g. `brew install unzip`) then retry');
   }
   if (!hasBinary('dotnet')) {
     warn('dotnet not found — recent Dafny self-contained builds ship the runtime, but some platforms require .NET 6+ at runtime');
   }
-  if (existing && force) uninstallEntry(projectRoot, 'dafny');
-
   const plat = platform || dafnyPlatformId();
-  const tx = new Tx();
-  try {
-    const tools = toolsDir(projectRoot);
-    const bin = binDir(projectRoot);
-    tx.mkdirIfNew(tools);
-    tx.mkdirIfNew(bin);
-
+  return replaceInstall(projectRoot, 'dafny', version, async (staging, scratch) => {
     const asset = `dafny-${version}-${plat}.zip`;
     const expected = await expectedChecksum('dafny', version, asset, checksum);
     info(`downloading dafny v${version} (${plat})`);
-    const zip = path.join(tools, '_dafny.zip');
-    tx.fileWritten(zip);
+    const zip = path.join(scratch, 'dafny.zip');
     const sha256 = await download(DAFNY_URL(version, plat), zip);
     verifyChecksum(asset, expected, sha256);
 
     info('extracting dafny archive');
-    const dafnyDir = path.join(tools, 'dafny');
-    if (fs.existsSync(dafnyDir)) {
-      throw new Error(`refusing to extract over existing ${dafnyDir}`);
-    }
-    const ex = spawnSync('unzip', ['-q', '-o', zip, '-d', tools], { encoding: 'utf8' });
+    const ex = spawnSync('unzip', ['-q', '-o', zip, 'dafny/*', '-d', staging], { encoding: 'utf8' });
     if (ex.status !== 0) {
       throw new Error(`unzip exited ${ex.status}: ${ex.stderr || ex.stdout}`);
     }
-    if (!fs.existsSync(dafnyDir)) {
-      throw new Error(`expected ${dafnyDir} after extraction; archive layout unexpected`);
+    const binary = path.join(staging, 'dafny', 'dafny');
+    if (!fs.existsSync(binary)) throw new Error('dafny binary missing inside the archive; its layout is not the expected one');
+    try { fs.chmodSync(binary, 0o755); } catch { /* may already be executable */ }
+    fs.writeFileSync(path.join(staging, 'dafny', 'VERSION'), version + '\n');
+    writeWrapper(staging, 'dafny', ['exec "$DIR/../dafny/dafny" "$@"']);
+    return { sha256, checksum_source: expected.source, platform: plat };
+  });
+}
+
+// Whether `version` is there already. Without --force only that version, or
+// one whose files are gone, may be installed over.
+function nothingToDo(projectRoot, name, version, force) {
+  const entry = readLog(projectRoot).tools[name];
+  if (!entry || force) return false;
+  if (entry.version !== version) {
+    throw new Error(`${name} already installed at version ${entry.version}; pass --force to reinstall as ${version}`);
+  }
+  const gone = missingFiles(projectRoot, entry).length;
+  if (gone) {
+    warn(`${name} ${version} was installed, but ${gone} of its files are missing; installing it again`);
+    return false;
+  }
+  info(`${name} ${version} already installed (no change)`);
+  return true;
+}
+
+// Installs in two steps. `prepare(staging, scratch)` downloads, verifies and
+// lays out everything under `staging` as it will be under .formal/tools; what
+// is installed stays usable meanwhile, and stays if that fails. Only then are
+// the old files moved out and the new ones in, and moved back if that fails.
+async function replaceInstall(projectRoot, name, version, prepare) {
+  const tools = toolsDir(projectRoot);
+  const newDirs = [];
+  ensureDirs(tools, newDirs);
+  const work = fs.mkdtempSync(path.join(tools, '.installing-'));
+  const moves = []; // [from, to], in the order done
+  const move = (from, to, dirs = []) => { ensureDirs(path.dirname(to), dirs); fs.renameSync(from, to); moves.push([from, to]); };
+  try {
+    const staging = path.join(work, 'new');
+    ensureDir(path.join(staging, name));
+    const details = await prepare(staging, work);
+
+    const log = readLog(projectRoot);
+    const old = log.tools[name];
+    for (const f of old ? loggedPaths(projectRoot, old.files) : []) {
+      if (fs.existsSync(f)) move(f, path.join(work, 'old', path.relative(tools, f)));
     }
-    tx.adoptTree(dafnyDir);
-
-    fs.unlinkSync(zip);
-    tx.forget(zip);
-
-    const verFile = path.join(dafnyDir, 'VERSION');
-    fs.writeFileSync(verFile, version + '\n');
-    tx.fileWritten(verFile);
-
-    const dafnyBin = path.join(dafnyDir, 'dafny');
-    if (!fs.existsSync(dafnyBin)) {
-      throw new Error(`dafny binary missing inside archive at ${dafnyBin}`);
+    const files = walk(staging).filter((f) => !fs.statSync(f).isDirectory()).map((f) => path.relative(staging, f));
+    for (const rel of files) {
+      const to = path.join(tools, rel);
+      if (fs.existsSync(to)) throw new Error(`${path.relative(projectRoot, to)} is in the way, and rd-flow has no record of installing it; remove it and retry`);
+      move(path.join(staging, rel), to, newDirs);
     }
-    try { fs.chmodSync(dafnyBin, 0o755); } catch { /* may already be executable */ }
-
-    const wrapper = path.join(bin, 'dafny');
-    fs.writeFileSync(wrapper, [
-      '#!/usr/bin/env bash',
-      'set -e',
-      'DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
-      'exec "$DIR/../dafny/dafny" "$@"',
-      '',
-    ].join('\n'));
-    fs.chmodSync(wrapper, 0o755);
-    tx.fileWritten(wrapper);
-    step(`installed wrapper ${path.relative(projectRoot, wrapper)}`);
-
-    const log2 = readLog(projectRoot);
-    log2.tools.dafny = {
+    const oldDirs = old ? loggedPaths(projectRoot, old.dirs) : [];
+    const dirs = [...new Set([...oldDirs, ...newDirs])].filter((d) => !rmIfEmpty(d) && d !== tools);
+    const slashes = (p) => p.split(path.sep).join('/');
+    log.tools[name] = {
       installed_at: new Date().toISOString(),
       version,
-      sha256,
-      checksum_source: expected.source,
-      platform: plat,
-      files: tx.files,
-      dirs: tx.dirs,
+      ...details,
+      // Relative to .formal/tools, so that the project can be moved.
+      files: files.map(slashes),
+      dirs: dirs.map((d) => slashes(path.relative(tools, d))),
     };
-    writeLog(projectRoot, log2);
-    return { status: 'installed', version, bin: wrapper };
+    writeLog(projectRoot, log);
+    step(`installed ${name} ${version} in ${path.relative(projectRoot, tools)}`);
+    return { status: 'installed', version, bin: path.join(tools, files.find((f) => path.dirname(f) === 'bin')) };
   } catch (err) {
-    warn(`dafny install failed (${err.message}); rolling back`);
-    tx.rollback();
+    for (const [from, to] of moves.reverse()) fs.renameSync(to, from);
+    const kept = readLog(projectRoot).tools[name];
+    warn(`${name} install failed (${err.message}); ${kept ? `version ${kept.version} stays as it was` : 'nothing was installed'}`);
     throw err;
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+    for (const d of newDirs.reverse()) rmIfEmpty(d);
   }
+}
+
+function writeWrapper(staging, name, lines) {
+  const file = path.join(staging, 'bin', name);
+  ensureDir(path.dirname(file));
+  fs.writeFileSync(file, ['#!/usr/bin/env bash', 'set -e', 'DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"', ...lines, ''].join('\n'));
+  fs.chmodSync(file, 0o755);
 }
 
 // ------------------------------------------------------------------ uninstall
@@ -338,52 +303,40 @@ function uninstallEntry(projectRoot, name) {
   if (!entry) return { status: 'not-installed' };
 
   // Files first.
-  for (const f of (entry.files || []).slice().reverse()) {
-    try { if (fs.existsSync(f)) fs.rmSync(f, { force: true }); } catch { /* ignore */ }
+  const files = loggedPaths(projectRoot, entry.files);
+  for (const f of files) {
+    try { fs.rmSync(f, { force: true }); } catch { /* reported below */ }
   }
   // Then directories, deepest first; only remove if empty.
-  for (const d of (entry.dirs || []).slice().sort((a, b) => b.length - a.length)) {
-    rmIfEmpty(d);
-  }
+  for (const d of loggedPaths(projectRoot, entry.dirs).sort((a, b) => b.length - a.length)) rmIfEmpty(d);
+  const left = files.filter((f) => fs.existsSync(f)).map((f) => path.relative(projectRoot, f));
+  if (left.length) return { status: 'incomplete', version: entry.version, could_not_remove: left };
   delete log.tools[name];
   writeLog(projectRoot, log);
   return { status: 'uninstalled', version: entry.version };
 }
 
+// Absolute paths of what the log lists. rd-flow used to log absolute ones,
+// which are wrong once the project has moved: what counts is the part below
+// .formal/tools. Nothing outside of it is ever ours.
+function loggedPaths(projectRoot, list = []) {
+  const tools = toolsDir(projectRoot);
+  return list.map((p) => {
+    const parts = p.split(/[\\/]/);
+    const at = parts.findLastIndex((x, i) => x === 'tools' && parts[i - 1] === '.formal');
+    return path.join(tools, ...parts.slice(at + 1));
+  }).filter((p) => p.startsWith(tools + path.sep));
+}
+
+const missingFiles = (projectRoot, entry) => loggedPaths(projectRoot, entry.files).filter((f) => !fs.existsSync(f));
+
 // ------------------------------------------------------------------ helpers
-class Tx {
-  constructor() {
-    this.files = [];
-    this.dirs = [];
-  }
-  mkdirIfNew(p) {
-    if (fs.existsSync(p)) return;
-    ensureDir(p);
-    this.dirs.push(p);
-  }
-  fileWritten(p) {
-    this.files.push(p);
-  }
-  forget(p) {
-    this.files = this.files.filter((x) => x !== p);
-  }
-  // Used after a successful extraction: every file under `root` is now
-  // owned by us.
-  adoptTree(root) {
-    this.dirs.push(root);
-    for (const entry of walk(root)) {
-      if (fs.statSync(entry).isDirectory()) this.dirs.push(entry);
-      else this.files.push(entry);
-    }
-  }
-  rollback() {
-    for (const f of this.files.slice().reverse()) {
-      try { if (fs.existsSync(f)) fs.rmSync(f, { force: true }); } catch { /* ignore */ }
-    }
-    for (const d of this.dirs.slice().sort((a, b) => b.length - a.length)) {
-      rmIfEmpty(d);
-    }
-  }
+// Creates `dir` and records in `created` which directories that took.
+function ensureDirs(dir, created) {
+  if (fs.existsSync(dir)) return;
+  ensureDirs(path.dirname(dir), created);
+  fs.mkdirSync(dir);
+  created.push(dir);
 }
 
 function walk(d) {
@@ -396,10 +349,12 @@ function walk(d) {
   return out;
 }
 
+// → whether it is gone.
 function rmIfEmpty(d) {
   try {
     if (fs.existsSync(d) && fs.readdirSync(d).length === 0) fs.rmdirSync(d);
   } catch { /* ignore */ }
+  return !fs.existsSync(d);
 }
 
 function hasBinary(name) {

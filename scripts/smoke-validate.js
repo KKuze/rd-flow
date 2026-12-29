@@ -11,7 +11,7 @@
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { specPaths } from '../src/services/paths.js';
 import { installFakeTools, fillIn, writeCounterModel } from '../test/helpers/fake-tools.js';
@@ -31,7 +31,7 @@ const SPEC = 'validate-spec';
 const specDir = path.join(project, '.formal', 'specs', SPEC);
 
 function run(args) {
-  try { return { ok: true, status: 0, out: execSync(`node ${BIN} ${args.join(' ')}`, { cwd: project, encoding: 'utf8' }) }; }
+  try { return { ok: true, status: 0, out: execFileSync(process.execPath, [BIN, ...args], { cwd: project, encoding: 'utf8' }) }; }
   catch (e) { return { ok: false, status: e.status, out: e.stdout?.toString() || '', err: e.stderr?.toString() || '' }; }
 }
 

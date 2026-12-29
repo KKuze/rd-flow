@@ -8,7 +8,10 @@
 //   5. Write `.formal/config.json` describing the install.
 //
 // All copies are idempotent: existing files are preserved unless --force is
-// passed, so the installer is safe to re-run after manual edits.
+// passed, so the installer is safe to re-run after manual edits. Which of them
+// differ from this version of rd-flow is reported: whether that is an edit or
+// an older version cannot be told. While there are any, `rd_flow_version` in
+// config.json stays the version that was last installed completely.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,13 +52,20 @@ export function install(projectRoot, { force = false, agent = claudeCode.id } = 
   const sResults = copyTree(PKG_SKILLS, skillsDest, { overwrite: force });
   step(`skills (${agent}): ${sResults.filter((r) => r.written).length}/${sResults.length} written`);
 
+  const outdated = [...tResults, ...rResults, ...sResults].filter((r) => r.differs).map((r) => path.relative(projectRoot, r.file)).sort();
+  if (outdated.length) {
+    warn(`kept ${outdated.length} file(s) that differ from rd-flow ${readPkgVersion()} (edited, or from an older version):`);
+    for (const f of outdated) warn(`  - ${f}`);
+    warn('they are the ones in use; `rd-flow init --force` replaces them, edits included');
+  }
+
   // 5. Config — bookkeeping keys are refreshed; user-owned keys (e.g.
   // `timeouts`) survive re-installs.
   const existing = readExistingConfig(p.config);
   const config = {
     ...existing,
     timeouts: { ...DEFAULT_TIMEOUTS, ...(existing.timeouts || {}) },
-    rd_flow_version: readPkgVersion(),
+    rd_flow_version: outdated.length ? existing.rd_flow_version ?? 'unknown' : readPkgVersion(),
     installed_at: new Date().toISOString(),
     agent,
     paths: {
@@ -70,7 +80,7 @@ export function install(projectRoot, { force = false, agent = claudeCode.id } = 
   step(`wrote ${path.relative(projectRoot, p.config)}`);
 
   info('install complete');
-  return p;
+  return { ...p, outdated };
 }
 
 function readExistingConfig(file) {

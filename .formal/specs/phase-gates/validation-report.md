@@ -1,13 +1,14 @@
 # Validation Report — phase-gates
 
 - Status: **passed**
-- Last run: 2026-12-29T16:43:48.826Z
-- Summary: 31 mapping row(s) verified
+- Last run: 2026-12-29T18:17:12.531Z
+- Summary: 32 mapping row(s) verified
 
 ## Blockers
 - (none)
 
 ## Notes
+- No row of mapping.md cites the output of the Dafny build for 'js'
 - No question was asked about the requirements; rd-flow cannot tell whether one was missed
 
 ## Mapping
@@ -41,6 +42,7 @@
 | `dafny/gates.dfy::Fresh` | `src/services/integrity.js::freshness` | ok | ok |
 | `dafny/gates.dfy::GateOpen` | `src/services/integrity.js::evaluateGate` | ok | ok |
 | `dafny/gates.dfy::Enter` | `src/services/integrity.js::enforceGate` | ok | ok |
+| `dafny/gates.dfy::ValidateSpec` | `src/services/validate.js::checkGates` | ok | ok |
 | `dafny/gates.dfy::AutoAdvance` | `src/services/integrity.js::autoAdvance` | ok | ok |
 | `dafny/gates.dfy::Rank` | `src/workflow/phases.js::PHASE_ORDER` | ok | ok |
 | `requirements.md::NF3` | `src/utils/lock.js::withFileLock` | ok | ok |

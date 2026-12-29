@@ -38,8 +38,8 @@ export function createSpec(projectRoot, name, { title, summary } = {}) {
   };
 
   // Phase 0/1: brief + requirements
-  writeRendered(p.brief, 'brief.md', vars);
-  writeRendered(p.requirements, 'requirements.md', vars);
+  writeRendered(projectRoot, p.brief, 'brief.md', vars);
+  writeRendered(projectRoot, p.requirements, 'requirements.md', vars);
 
   // We intentionally do *not* materialise TLA+/Dafny/implementation
   // artefacts at spec creation time — each phase brings them into being

@@ -28,17 +28,21 @@ Dafny would have generated for you.
 ## Rules
 
 1. Choose **one** primary target per spec. Multi-target builds are
-   technically possible but make the `mapping.md` audit ambiguous —
-   prefer a single canonical output that the implementation consumes.
+   technically possible, but only the last one counts as current, so
+   `mapping.md` can cite one target.
 2. The emitted files live under `.formal/specs/<name>/dafny/out/<target>/`
    and are owned by `rd-flow`. Do not hand-edit them; if a tweak is
    needed, change the Dafny spec or write the tweak in a wrapper file
    in your codebase.
 3. Every consumption point in your codebase must appear in
    `implementation/mapping.md` with a row pointing back at the emitted
-   artefact path. Otherwise `validate` cannot trace it.
+   artefact path. Otherwise `validate` cannot trace it, and does not notice
+   that the generated code is out of date.
 4. Re-build before every `validate` if the Dafny spec has changed since
-   the last build. The build report carries the timestamp.
+   the last build. `validate` blocks if a row cites output that is not from the
+   last, current build.
+5. Code generated for `js` needs the npm package `bignumber.js` at run time. Add
+   it to the project's dependencies.
 
 ## Exit condition
 

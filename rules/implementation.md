@@ -5,8 +5,8 @@ design.
 
 Rules:
 
-1. Do not enter this phase until `manifest.yaml` shows `dafny: verified`
-   (or an explicit, justified `skipped` with a written rationale).
+1. Do not enter this phase until `manifest.yaml` shows `dafny: verified`. A
+   `skipped` check does not open the gate, whatever the reason.
 2. Every method in `plan.md` cites the Dafny method or TLA+ action it
    realises.
 3. `mapping.md` is the ledger: code locations on the right, spec

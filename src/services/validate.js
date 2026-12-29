@@ -35,10 +35,10 @@ export function runValidate(projectRoot, name, { advance = true, acceptCode = fa
 
   const findings = [];
   findings.push(...checkArtefacts(p));
-  findings.push(...checkFilledIn(p));
-  findings.push(...checkGates(projectRoot, manifest));
-  findings.push(...checkQuestions(p, manifest));
+  findings.push(...checkFilledIn(projectRoot, p));
   const { rows, problems } = readMapping(projectRoot, name);
+  findings.push(...checkGates(projectRoot, manifest, buildsUsed(p, projectRoot, rows)));
+  findings.push(...checkQuestions(p, manifest));
   findings.push(...problems.map(blocker));
   // Taken before the verdict: an edit from here on counts as a later change.
   const hashes = closingHashes(projectRoot, name, rows);
@@ -100,19 +100,20 @@ function checkArtefacts(p) {
 
 // A document nobody wrote is as good as missing. See placeholders.js for what
 // this can tell.
-function checkFilledIn(p) {
+function checkFilledIn(projectRoot, p) {
   return [
     ['brief.md', p.brief],
     ['requirements.md', p.requirements],
     ['implementation/plan.md', p.implementation.plan],
-  ].filter(([, file]) => exists(file)).flatMap(([name, file]) => placeholderProblems(file, name).map(blocker));
+  ].filter(([, file]) => exists(file)).flatMap(([name, file]) => placeholderProblems(projectRoot, file, name).map(blocker));
 }
 
 // The mechanical gates, evaluated against integrity.freshness(): a check
 // counts only if its verdict is passing *and* its inputs and the tools that
 // gave it are still the same. `skipped` / `error` / `timeout` never count —
 // per docs/workflow.md they mean "phase incomplete".
-function checkGates(projectRoot, m) {
+// `used`: the targets whose build output the mapping cites.
+export function checkGates(projectRoot, m, used = []) {
   const out = [];
   const fr = freshness(projectRoot, m.spec, m);
   const required = [
@@ -128,18 +129,32 @@ function checkGates(projectRoot, m) {
     }
   }
 
-  // `dafny build` is optional, so only an attempted-and-unsuccessful build
-  // counts against us.
+  // `dafny build` is optional: what became of it matters only where its output
+  // is the code. Then it has to be the output of the last build, made from
+  // the sources as they are now.
   const build = fr.dafny_build;
   const target = m.checks?.dafny_build?.target;
-  if (['failed', 'error', 'timeout'].includes(build.status)) {
-    out.push(blocker(`Dafny build ${build.status} for target '${target}' — fix or re-run without building`));
-  } else if (build.passing && build.stale) {
-    out.push(note(`Dafny build output for '${target}' is stale (${build.why})`));
-  } else if (!build.passing) {
-    out.push(note('Dafny build not run (optional phase)'));
+  const state = build.passing && build.stale ? `is stale (${build.why})` : `is '${build.status}'`;
+  for (const u of used) {
+    const command = `rd-flow dafny build ${m.spec} --target ${u}`;
+    if (target && u !== target) {
+      out.push(blocker(`mapping.md cites the build output for '${u}', but the last build was for '${target}' — re-run \`${command}\``));
+    } else if (!build.passing || build.stale) {
+      out.push(blocker(`mapping.md cites the build output for '${u}', but that build ${state} — run \`${command}\``));
+    }
+  }
+  if (!used.length) {
+    out.push(note(build.status === 'pending' ? 'Dafny build not run (optional phase)'
+      : !build.passing || build.stale ? `Dafny build for '${target}' ${state}; no row of mapping.md cites its output`
+        : `No row of mapping.md cites the output of the Dafny build for '${target}'`));
   }
   return out;
+}
+
+// Targets under dafny/out/ that the code column points into.
+function buildsUsed(p, projectRoot, rows) {
+  const out = path.relative(projectRoot, p.dafny.outDir).split(path.sep).join('/') + '/';
+  return [...new Set(rows.filter((r) => r.codeFile?.startsWith(out)).map((r) => r.codeFile.slice(out.length).split('/')[0]))].sort();
 }
 
 // Every question settled, and every answer carried into the requirements.

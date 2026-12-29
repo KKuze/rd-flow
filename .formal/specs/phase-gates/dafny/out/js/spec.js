@@ -1482,6 +1482,10 @@ let Gates = (function() {
             return Gates.Status.create_Error();
           } else if ((((((r).dtor_tally).dtor_value).dtor_distinct).isEqualTo(_dafny.ZERO)) || (((r).dtor_properties).isEqualTo(_dafny.ZERO))) {
             return Gates.Status.create_Failed();
+          } else if (((r).dtor_idle).is_None) {
+            return Gates.Status.create_Error();
+          } else if ((_dafny.ZERO).isLessThan(((r).dtor_idle).dtor_value)) {
+            return Gates.Status.create_Failed();
           } else {
             return Gates.Status.create_Passed();
           }
@@ -1768,11 +1772,8 @@ let Gates = (function() {
         return _0_s1;
       }
     };
-    static BuildBlocksValidation(s) {
-      return ((_dafny.areEqual(((s).dtor_build).dtor_status, Gates.Status.create_Failed())) || (_dafny.areEqual(((s).dtor_build).dtor_status, Gates.Status.create_Error()))) || (_dafny.areEqual(((s).dtor_build).dtor_status, Gates.Status.create_Timeout()));
-    };
-    static ValidateSpec(s) {
-      if ((Gates.__default.GateOpen(s, Gates.Phase.create_Validate())) && (!(Gates.__default.BuildBlocksValidation(s)))) {
+    static ValidateSpec(s, usesBuild) {
+      if ((Gates.__default.GateOpen(s, Gates.Phase.create_Validate())) && (!(usesBuild) || (Gates.__default.CheckSatisfied(s, Gates.Check.create_Build())))) {
         return Gates.Option.create_Some(function (_pat_let10_0) {
   return function (_0_dt__update__tmp_h0) {
     return function (_pat_let11_0) {
@@ -2392,13 +2393,14 @@ let Gates = (function() {
     constructor(tag) {
       this.$tag = tag;
     }
-    static create_TlcRun(kind, exitCode, completed, tally, properties) {
+    static create_TlcRun(kind, exitCode, completed, tally, properties, idle) {
       let $dt = new TlcRun(0);
       $dt.kind = kind;
       $dt.exitCode = exitCode;
       $dt.completed = completed;
       $dt.tally = tally;
       $dt.properties = properties;
+      $dt.idle = idle;
       return $dt;
     }
     get is_TlcRun() { return this.$tag === 0; }
@@ -2407,9 +2409,10 @@ let Gates = (function() {
     get dtor_completed() { return this.completed; }
     get dtor_tally() { return this.tally; }
     get dtor_properties() { return this.properties; }
+    get dtor_idle() { return this.idle; }
     toString() {
       if (this.$tag === 0) {
-        return "Gates.TlcRun.TlcRun" + "(" + _dafny.toString(this.kind) + ", " + _dafny.toString(this.exitCode) + ", " + _dafny.toString(this.completed) + ", " + _dafny.toString(this.tally) + ", " + _dafny.toString(this.properties) + ")";
+        return "Gates.TlcRun.TlcRun" + "(" + _dafny.toString(this.kind) + ", " + _dafny.toString(this.exitCode) + ", " + _dafny.toString(this.completed) + ", " + _dafny.toString(this.tally) + ", " + _dafny.toString(this.properties) + ", " + _dafny.toString(this.idle) + ")";
       } else  {
         return "<unexpected>";
       }
@@ -2418,13 +2421,13 @@ let Gates = (function() {
       if (this === other) {
         return true;
       } else if (this.$tag === 0) {
-        return other.$tag === 0 && _dafny.areEqual(this.kind, other.kind) && _dafny.areEqual(this.exitCode, other.exitCode) && this.completed === other.completed && _dafny.areEqual(this.tally, other.tally) && _dafny.areEqual(this.properties, other.properties);
+        return other.$tag === 0 && _dafny.areEqual(this.kind, other.kind) && _dafny.areEqual(this.exitCode, other.exitCode) && this.completed === other.completed && _dafny.areEqual(this.tally, other.tally) && _dafny.areEqual(this.properties, other.properties) && _dafny.areEqual(this.idle, other.idle);
       } else  {
         return false; // unexpected
       }
     }
     static Default() {
-      return Gates.TlcRun.create_TlcRun(Gates.RunKind.Default(), _dafny.ZERO, false, Gates.Option.Default(), _dafny.ZERO);
+      return Gates.TlcRun.create_TlcRun(Gates.RunKind.Default(), _dafny.ZERO, false, Gates.Option.Default(), _dafny.ZERO, Gates.Option.Default());
     }
     static Rtd() {
       return class {
@@ -2937,17 +2940,17 @@ let PhaseGates = (function() {
       return outcome;
       return outcome;
     }
-    static Validate(consts, pre) {
+    static Validate(consts, pre, uses) {
       let outcome = TLA.Outcome.Default();
       let _out0;
-      _out0 = PhaseGates.__default.ValidateStep(consts, pre);
+      _out0 = PhaseGates.__default.ValidateStep(consts, pre, uses);
       outcome = _out0;
       return outcome;
     }
-    static ValidateStep(consts, pre) {
+    static ValidateStep(consts, pre, uses) {
       let outcome = TLA.Outcome.Default();
       let _0_after;
-      _0_after = Gates.__default.ValidateSpec(PhaseGates.__default.Abs(consts, pre));
+      _0_after = Gates.__default.ValidateSpec(PhaseGates.__default.Abs(consts, pre), uses);
       if ((_0_after).is_None) {
         outcome = TLA.Outcome.create_Refused();
         return outcome;

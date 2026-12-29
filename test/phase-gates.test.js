@@ -12,11 +12,12 @@ import { install } from '../src/installer/install.js';
 import * as workflow from '../src/services/workflow.js';
 import * as tla from '../src/services/tla.js';
 import * as dafny from '../src/services/dafny.js';
+import * as impl from '../src/services/implementation.js';
 import { runValidate } from '../src/services/validate.js';
 import { readManifest } from '../src/services/status.js';
 import { evaluateGate } from '../src/services/integrity.js';
 import { specPaths } from '../src/services/paths.js';
-import { RECORDINGS, TLC_PASS, dafnyVerified, fakeDafny, fakeTlc, installFakeTools, writeCounterModel } from './helpers/fake-tools.js';
+import { RECORDINGS, TLC_PASS, dafnyVerified, fakeDafny, fakeTlc, fillIn, installFakeTools, writeCounterModel } from './helpers/fake-tools.js';
 
 const SPEC = 'demo';
 const GATED = new Set(['dafny-refine', 'dafny-prove', 'dafny-build', 'implement', 'validate']);
@@ -133,7 +134,68 @@ test('a build that fails verification or produces nothing is not a build', () =>
     assert.notEqual(dafny.runBuild(root, SPEC, { target: 'py' }).status, 'built');
     assert.equal(readManifest(root, SPEC).current_phase, 'dafny-build');
   }
-  assert.match(runValidate(root, SPEC).blockers.join('\n'), /Dafny build error for target 'py'/);
+  // Nothing uses its output, so it is worth a note only.
+  const r = runValidate(root, SPEC);
+  assert.doesNotMatch(r.blockers.join('\n'), /build/);
+  assert.match(r.notes.join('\n'), /Dafny build for 'py' is 'error'; no row of mapping\.md cites its output/);
+});
+
+test('a build whose output the mapping cites has to be the current one', () => {
+  const p = specPaths(root, SPEC);
+  tla.runCheck(root, SPEC);
+  dafny.scaffold(root, SPEC);
+  dafny.runVerify(root, SPEC);
+  impl.scaffold(root, SPEC);
+  const cite = (target) => fs.writeFileSync(p.implementation.mapping,
+    `| Spec | Code |\n| --- | --- |\n| \`dafny/spec.dfy::Step\` | \`.formal/specs/${SPEC}/dafny/out/${target}/spec.${target}::generated\` |\n`);
+  const about = () => runValidate(root, SPEC).blockers.filter((b) => /build/.test(b)).join('\n');
+  assert.equal(dafny.runBuild(root, SPEC, { target: 'js' }).status, 'built');
+  cite('js');
+  assert.equal(about(), '');
+  fs.appendFileSync(p.dafny.spec, '\n// changed\n');
+  assert.match(about(), /cites the build output for 'js', but that build is stale/);
+  dafny.runVerify(root, SPEC);
+  assert.equal(dafny.runBuild(root, SPEC, { target: 'py' }).status, 'built');
+  assert.match(about(), /for 'js', but the last build was for 'py'/);
+  // A failed build leaves its files behind here.
+  fakeDafny(root, { build: 'echo "// generated" > "$out.$target"; exit 4' });
+  dafny.runBuild(root, SPEC, { target: 'js' });
+  assert.match(about(), /for 'js', but that build is 'failed'/);
+});
+
+test('a scaffold run again neither moves the phase back nor reopens a closed spec', () => {
+  const p = specPaths(root, SPEC);
+  tla.runCheck(root, SPEC);
+  dafny.scaffold(root, SPEC);
+  dafny.runVerify(root, SPEC);
+  impl.scaffold(root, SPEC);
+  fillIn(p);
+  fs.writeFileSync(path.join(root, 'a.js'), 'code\n');
+  fs.writeFileSync(p.implementation.mapping, `| Spec | Code |\n| --- | --- |\n${['Start', 'Step', 'Reset'].map((o) => `| \`dafny/spec.dfy::${o}\` | \`a.js:1\` |\n`).join('')}`);
+  assert.deepEqual(runValidate(root, SPEC).blockers, []);
+  const before = readManifest(root, SPEC);
+  for (const s of [tla, dafny, impl]) s.scaffold(root, SPEC);
+  const after = readManifest(root, SPEC);
+  assert.deepEqual({ ...after, updated: null }, { ...before, updated: null });
+  assert.equal(workflow.status(root, SPEC).closed, true);
+  // Deliberately going back still works, and so does going on from there.
+  workflow.advance(root, SPEC, 'requirements');
+  tla.scaffold(root, SPEC);
+  assert.equal(readManifest(root, SPEC).current_phase, 'tla-model');
+});
+
+test('an action that never happens fails the check and keeps the gate closed', () => {
+  fakeTlc(root, TLC_PASS.replace('5:15', '0:0'));
+  assert.equal(tla.runCheck(root, SPEC).status, 'failed');
+  assert.equal(evaluateGate(root, SPEC, 'dafny-refine', readManifest(root, SPEC)).ok, false);
+});
+
+test('one unreadable spec does not hide the others', () => {
+  workflow.createSpec(root, 'other');
+  fs.writeFileSync(specPaths(root, 'other').manifestYaml, 'current_phase: [');
+  const { specs } = workflow.status(root);
+  assert.deepEqual(specs.map((s) => [s.name, !!s.manifest, !!s.error]), [[SPEC, true, false], ['other', false, true]]);
+  assert.throws(() => workflow.status(root, 'other'), /manifest\.yaml/);
 });
 
 test('a file edited while Dafny runs is not credited', () => {

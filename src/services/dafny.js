@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { specPaths } from './paths.js';
 import { writeRendered } from './templates.js';
 import { ensureDir, exists, writeFileSafe } from '../utils/fs.js';
@@ -25,7 +26,7 @@ import { readManifest, updateManifest } from './status.js';
 import { resolveTool } from './tools.js';
 import { redactPaths, runProcess } from './runner.js';
 import { timeoutMs } from './config.js';
-import { autoAdvance, enforceGate, freshness, inputsHash, origin, recordOverride } from './integrity.js';
+import { autoAdvance, enforceGate, freshness, inputsHash, moveForward, origin, recordOverride } from './integrity.js';
 import { authorProblems, compareContract, deriveContract, implementationModule, writeContract } from './contract.js';
 
 // Targets accepted by `dafny build -t:<target>`. Kept explicit so the CLI
@@ -64,15 +65,14 @@ export function scaffold(projectRoot, name, { force = false } = {}) {
   ensureDir(p.dafny.dir);
   const vars = { spec_name: name };
   writeContract(p, name, derived.translation);
-  writeFileSafe(p.dafny.spec, derived.translation.skeleton(implementationModule(name)));
-  writeRendered(p.dafny.refinement, 'dafny/refinement.md', vars);
-  writeRendered(p.dafny.report, 'dafny/proof-report.md', { ...vars, last_run: '(never)', status: 'pending', output: '(not yet executed)' });
+  const spec = writeFileSafe(p.dafny.spec, derived.translation.skeleton(implementationModule(name)));
+  writeRendered(projectRoot, p.dafny.refinement, 'dafny/refinement.md', vars);
+  writeRendered(projectRoot, p.dafny.report, 'dafny/proof-report.md', { ...vars, last_run: '(never)', status: 'pending', output: '(not yet executed)' });
 
   updateManifest(projectRoot, name, (m) => {
     recordOverride(m, gate);
-    m.artifacts.dafny_spec = 'draft';
-    m.current_phase = 'dafny-refine';
-    m.next_action = `Fill in the method bodies in dafny/spec.dfy, then run \`rd-flow dafny verify ${name}\`.`;
+    if (spec.written) m.artifacts.dafny_spec = 'draft';
+    moveForward(m, 'dafny-refine', `Fill in the method bodies in dafny/spec.dfy, then run \`rd-flow dafny verify ${name}\`.`);
   });
   return { ...p.dafny, gate };
 }
@@ -164,6 +164,15 @@ function verifyAgainstModel(projectRoot, name, p, manifest, limit) {
   }
 }
 
+// Dafny's JavaScript back end only builds where bignumber.js can be loaded.
+// rd-flow has it; the project does not need it until it runs the code.
+function buildEnv(target) {
+  if (target !== 'js') return {};
+  const file = createRequire(import.meta.url).resolve('bignumber.js');
+  const modules = file.slice(0, file.lastIndexOf(`${path.sep}bignumber.js${path.sep}`));
+  return { NODE_PATH: [process.env.NODE_PATH, modules].filter(Boolean).join(path.delimiter) };
+}
+
 export function runBuild(projectRoot, name, { target, timeout, force = false } = {}) {
   assertTarget(target);
   const p = specPaths(projectRoot, name);
@@ -183,7 +192,7 @@ export function runBuild(projectRoot, name, { target, timeout, force = false } =
   // it at our per-target subdir so re-running for a different target does
   // not clobber prior output.
   const args = ['build', `--target:${target}`, `--output:${path.join(outDir, 'spec')}`, p.dafny.spec];
-  const run = runProcess(dafny, args, { timeoutMs: timeoutMs(projectRoot, 'dafny_build', timeout) });
+  const run = runProcess(dafny, args, { timeoutMs: timeoutMs(projectRoot, 'dafny_build', timeout), env: buildEnv(target) });
   const files = run.kind === 'exited' && run.exitCode === 0 ? listFiles(outDir) : [];
   const verdict = interpretDafnyBuild(run, target, files.length);
   const stamp = new Date().toISOString();

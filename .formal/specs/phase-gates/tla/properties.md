@@ -50,7 +50,7 @@ so the model is not vacuous.
   leaves others open or not. Answers are not counted: what TLC read before the
   last one becomes `Outdated`.
 - A change of the tools is an `Edit` of the files they read.
-- Result: 51,882,644 states generated, 3,418,800 distinct, no error.
+- Result: 51,888,044 states generated, 3,418,800 distinct, no error.
 
 ## Counter-example bank
 

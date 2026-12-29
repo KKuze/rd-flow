@@ -80,9 +80,10 @@ module Gates {
   // runProcess() result for TLC. `completed`: output contains
   // "Model checking completed. No error has been found." `tally`: the final
   // "N distinct states found, M states left on queue". `properties`: how many
-  // invariants and properties model.cfg names.
+  // invariants and properties model.cfg names. `idle`: how many actions of
+  // Next never happened, None without a coverage report.
   datatype Tally = Tally(distinct: nat, queued: nat)
-  datatype TlcRun = TlcRun(kind: RunKind, exitCode: int, completed: bool, tally: Option<Tally>, properties: nat)
+  datatype TlcRun = TlcRun(kind: RunKind, exitCode: int, completed: bool, tally: Option<Tally>, properties: nat, idle: Option<nat>)
 
   function InterpretTlc(r: TlcRun): Status {
     match r.kind
@@ -93,6 +94,8 @@ module Gates {
       if r.exitCode == 0 then 
         (if !r.completed || r.tally.None? || r.tally.value.queued > 0 then Error
          else if r.tally.value.distinct == 0 || r.properties == 0 then Failed
+         else if r.idle.None? then Error
+         else if r.idle.value > 0 then Failed
          else Passed)
       else if 10 <= r.exitCode <= 14 then Failed
       else Error
@@ -236,13 +239,11 @@ module Gates {
     if verdict == Passing(c) then AutoAdvance(s1, c, AutoTarget(c)) else s1
   }
 
-  // validate.runValidate (gate part): closes the spec.
-  predicate BuildBlocksValidation(s: State) {
-    s.build.status == Failed || s.build.status == Error || s.build.status == Timeout
-  }
-
-  function ValidateSpec(s: State): Option<State> {
-    if GateOpen(s, Validate) && !BuildBlocksValidation(s) then Some(s.(phase := Validate))
+  // validate.runValidate (gate part): closes the spec. `usesBuild`: mapping.md
+  // cites code under dafny/out/ for the target built last. Only then does the
+  // build matter.
+  function ValidateSpec(s: State, usesBuild: bool): Option<State> {
+    if GateOpen(s, Validate) && (usesBuild ==> CheckSatisfied(s, Build)) then Some(s.(phase := Validate))
     else None
   }
 
@@ -258,7 +259,7 @@ module Gates {
   lemma TlcPassedOnlyOnCompletedCheck(r: TlcRun)
     ensures InterpretTlc(r) == Passed <==>
       (r.kind == Exited && r.exitCode == 0 && r.completed && r.tally.Some? &&
-       r.tally.value.queued == 0 && r.tally.value.distinct > 0 && r.properties > 0)
+       r.tally.value.queued == 0 && r.tally.value.distinct > 0 && r.properties > 0 && r.idle == Some(0))
   {}
 
   lemma TlcViolationIsFailedNotError(r: TlcRun)
@@ -297,7 +298,7 @@ module Gates {
     requires s.openQuestions > 0
     requires p in {DafnyRefine, DafnyProve, DafnyBuild, Implement, Validate}
     ensures !GateOpen(s, p)
-    ensures Enter(s, p, force).None? && ValidateSpec(s).None? && StartBuild(s, force).None?
+    ensures Enter(s, p, force).None? && ValidateSpec(s, true).None? && ValidateSpec(s, false).None? && StartBuild(s, force).None?
   {}
 
   lemma OpenQuestionNeverAdvances(s: State, c: Check, verdict: Status, snapshot: Hash)
@@ -419,11 +420,17 @@ module Gates {
     assert !Fresh(s1, c);
   }
 
-  lemma ValidateSound(s: State)
-    ensures ValidateSpec(s).Some? ==>
-      GateOpen(ValidateSpec(s).value, Validate) &&
-      !BuildBlocksValidation(ValidateSpec(s).value) &&
-      ValidateSpec(s).value.overrides == s.overrides
+  lemma ValidateSound(s: State, usesBuild: bool)
+    ensures ValidateSpec(s, usesBuild).Some? ==>
+      GateOpen(ValidateSpec(s, usesBuild).value, Validate) &&
+      (usesBuild ==> Fresh(ValidateSpec(s, usesBuild).value, Build)) &&
+      ValidateSpec(s, usesBuild).value.overrides == s.overrides
+  {}
+
+  // Whatever became of a build nobody uses, it does not keep a spec open.
+  lemma UnusedBuildNeverBlocks(s: State)
+    requires GateOpen(s, Validate)
+    ensures ValidateSpec(s, false).Some?
   {}
 
   // Edits never move the phase.

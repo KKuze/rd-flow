@@ -11,7 +11,12 @@ import { fileURLToPath } from 'node:url';
 const COUNTER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'counter');
 export const RECORDINGS = path.join(COUNTER, 'recorded');
 
+export const TLC_COVERAGE = `The coverage statistics at 2026-01-01 00:00:00
+<Init line 9, col 1 to line 9, col 4 of module model>: 1:1
+<Add line 10, col 1 to line 10, col 6 of module model>: 5:15
+End of statistics.`;
 export const TLC_PASS = `echo "Model checking completed. No error has been found."
+echo "${TLC_COVERAGE}"
 echo "16 states generated, 6 distinct states found, 0 states left on queue."
 exit 0`;
 export const dafnyVerified = (n = 3) => `echo "Dafny program verifier finished with ${n} verified, 0 errors"; exit 0`;

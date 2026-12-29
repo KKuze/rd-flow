@@ -17,7 +17,16 @@ Creates:
 - `.claude/skills/`             — agent-facing skill briefs
 - `.formal/config.json`         — bookkeeping
 
-Re-run with `--force` to overwrite local edits.
+The templates in `.formal/settings/templates/` are the ones new documents are
+made from; edit them to suit the project. Where one is missing, the package's is
+used.
+
+Run `init` again after an update of rd-flow. It keeps every file that is there
+and lists those that differ from its own version, because you edited them or
+because they are from an older one; it cannot tell which. `--force` replaces
+them, edits included. While old files are kept, `rd_flow_version` in
+`config.json` stays as it was. Files that a newer version no longer ships are
+not reported.
 
 ## 2. Create a spec
 
@@ -53,7 +62,20 @@ Note: TLC requires the module name to match the file name, so
 Skip the build with `rd-flow advance <name> implement` if hand-translating from the
 Dafny spec. The emitted artefacts land under
 `.formal/specs/<name>/dafny/out/<target>/` and a `build-report.md` is
-written alongside the proof report.
+written alongside the proof report. Code generated for JavaScript needs
+`bignumber.js` where it runs; add it to your project. Building does not need it.
+
+`tla check` passes only if there was something to check: a reachable state, an
+invariant or property, and every action of `Next` happened at least once. An
+action that never happens (its guard cannot be true, or the constants are too
+small) fails the run and is named; correct it, enlarge the constants, or remove
+the action. This does not notice a branch inside an action that is never taken,
+nor an invariant that is true for a trivial reason.
+
+It also says when no Dafny contract could be derived from the model, though TLC
+found no error: TLA+ outside the [supported subset](contract.md), a constant
+whose value does not fit its inferred type, or a model value named like a
+definition. The verdict stays `passed`, but `dafny scaffold` would stop there.
 
 Each `tla check` / `dafny verify` / `dafny build` updates `manifest.yaml`
 and regenerates `status.md`.
@@ -125,7 +147,8 @@ outlive the fix. Not noticed are a different Java, and tools found on `PATH`
 instead of `.formal/tools/`; where a tool is not installed, its version is not
 compared.
 `rd-flow status <name>` reports `checks.<check>.stale`, and why, live; `status.md`
-shows the staleness as of its last render.
+shows the staleness as of its last render. Without a name it lists every spec;
+one whose manifest cannot be read has `error` instead, and the exit code is 1.
 
 Forward transitions are gated:
 
@@ -145,6 +168,10 @@ closed, never one that waits for an answer, and appends an entry
 to `manifest.overrides` (also shown in `status.md` and
 `validation-report.md`). Running a check is
 never gated.
+
+The scaffolds create what is missing and move the phase forward only. Run again
+in a later phase, they leave phase and results as they are, and a closed spec
+stays closed. To go back on purpose, use `advance`.
 
 For CI or a pre-merge hook:
 
@@ -196,8 +223,12 @@ families of check and writes `validation-report.md`:
    Something other than the template has to remain.
 3. **Gates** — `checks.tla` is `passed` and `checks.dafny` is `verified`.
    Every other verdict (`pending`, `failed`, `error`, `timeout`,
-   `skipped`) blocks. `dafny_build` is optional: it blocks only when an
-   attempted build ended `failed` / `error` / `timeout`.
+   `skipped`) blocks. `dafny_build` is optional and matters only when a row of
+   `mapping.md` cites code under `dafny/out/<target>/`: then the last build has
+   to be for that target, `built`, and not stale. One target per spec can be
+   used this way. If no row cites generated code, a failed or stale build is a
+   note. rd-flow does not see code that merely imports the output, so give the
+   output a row of its own.
 4. **Freshness** — a check whose recorded input hash no longer matches
    the files it checked, or that ran with other tools, is stale and blocks until re-run (see *Gates and
    staleness* above). Content hashes, not mtimes, so `git checkout` or a
@@ -208,8 +239,8 @@ families of check and writes `validation-report.md`:
    left column (`tla/model.tla::Inv`) must name a file inside the spec
    directory, and the symbol after `::` must appear in it outside comments. The right column
    (`src/ledger.js:42` or `src/ledger.js::withdraw`) must name a place in a
-   file relative to the project root that is not part of the specification
-   itself (`dafny/out/` is code). A file alone is not enough: the line must
+   file relative to the project root that is not part of this or another
+   specification (this one's `dafny/out/` is code). A file alone is not enough: the line must
    have a letter or digit on it, or the symbol must occur in the file, comments
    included. Unfilled template cells
    like `(file:lineno)` count as blockers. Every operation of the contract
@@ -282,11 +313,15 @@ Properties:
   `tla check` / `dafny verify` prefer wrappers in `.formal/tools/bin/`
   before falling back to PATH, so once tools are installed the rest of
   the workflow "just works".
-- **Idempotent.** Re-running `install` with the same version is a no-op.
+- **Idempotent.** Re-running `install` with the same version is a no-op,
+  unless files of it are missing; then it is installed again.
   Same-tool different-version requires `--force`.
-- **Transactional.** Any failure during install rolls back every file or
-  directory we created in that call. The install log (`install-log.json`)
-  is only updated on success.
+- **Transactional.** A new version is downloaded, verified and unpacked before
+  the old one is touched. If anything fails, the old one stays in place. Files
+  rd-flow did not install are neither overwritten nor removed.
+- **Movable.** The install log (`install-log.json`) names files relative to
+  `.formal/tools/`, so `uninstall` works after the project was moved. If it
+  cannot remove a file, it says `incomplete` and exits 1.
 - **Checksum-verified.** Every download is SHA-256 checked before it is
   used; a mismatch rolls the install back. The expected value comes from,
   in order: `--sha256` (must agree with a pin if one exists), a checksum

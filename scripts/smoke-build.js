@@ -10,7 +10,7 @@
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { specPaths } from '../src/services/paths.js';
 import { fakeSany, writeCounterModel } from '../test/helpers/fake-tools.js';
@@ -76,11 +76,11 @@ esac
 }
 
 function run(args, opts = {}) {
-  const r = execSync(`node ${BIN} ${args.join(' ')}`, { cwd: project, encoding: 'utf8', stdio: opts.capture ? 'pipe' : ['pipe', 'pipe', 'pipe'] });
+  const r = execFileSync(process.execPath, [BIN, ...args], { cwd: project, encoding: 'utf8', stdio: opts.capture ? 'pipe' : ['pipe', 'pipe', 'pipe'] });
   return r;
 }
 function runAllow(args) {
-  try { return { ok: true, out: execSync(`node ${BIN} ${args.join(' ')}`, { cwd: project, encoding: 'utf8' }) }; }
+  try { return { ok: true, out: execFileSync(process.execPath, [BIN, ...args], { cwd: project, encoding: 'utf8' }) }; }
   catch (e) { return { ok: false, status: e.status, stderr: e.stderr?.toString() || '', stdout: e.stdout?.toString() || '' }; }
 }
 
