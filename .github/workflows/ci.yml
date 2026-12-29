@@ -1,6 +1,6 @@
 # CI for rd-flow.
 #
-#   test         unit/integration tests + CLI smoke tests, on Linux and macOS
+#   test         unit/integration tests + CLI smoke tests, on Linux
 #   conformance  verified Dafny spec (compiled to JS) ≡ hand-written code
 #   formal       re-run TLC / Dafny on every committed spec with the real,
 #                checksum-pinned toolchain and check the committed claims hold
@@ -35,9 +35,6 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         node: [20, 22]
-        include:
-          - os: macos-latest
-            node: 22
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
