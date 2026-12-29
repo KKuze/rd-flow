@@ -52,181 +52,189 @@ module TLA {
 module Model {
   import TLA
 
-  datatype Constants = Constants(Contents: set<TLA.ModelValue>, None: TLA.ModelValue)
+  datatype Constants = Constants(Contents: set<TLA.ModelValue>, None: TLA.ModelValue, Outdated: TLA.ModelValue)
   datatype State = State(content: map<string, TLA.ModelValue>, status: map<string, string>, hash: map<string, map<string, TLA.ModelValue>>, examined: map<string, map<string, TLA.ModelValue>>, running: map<string, map<string, TLA.ModelValue>>, phase: string, entry: string, asking: bool)
 
   // ASSUME
-  ghost predicate Assumptions(consts: Constants) { !((consts.None in consts.Contents)) }
+  ghost predicate Assumptions(consts: Constants) { ((!((consts.None in consts.Contents)) && !((consts.Outdated in consts.Contents))) && !(consts.None == consts.Outdated)) }
   // INVARIANT Inv
   ghost predicate Invariant(consts: Constants, pre: State) { Inv(consts, pre) }
   // initial states
   ghost predicate Initial(consts: Constants, post: State) { Init(consts, post) }
 
-  // Files — model.tla:38
+  // Files — model.tla:42
   ghost function Files(consts: Constants): set<string> {
     {"tla", "dfy"}
   }
-  // Checks — model.tla:39
+  // Checks — model.tla:43
   ghost function Checks(consts: Constants): set<string> {
     {"tla", "dafny", "build"}
   }
-  // NonPassing — model.tla:54
+  // NonPassing — model.tla:59
   ghost function NonPassing(consts: Constants): set<string> {
     {"failed", "skipped"}
   }
-  // Passing — model.tla:50
+  // Passing — model.tla:55
   ghost function Passing(consts: Constants): map<string, string> {
     (map c: string {:nowarn} | c in Checks(consts) :: (if (c == "tla") then "passed" else if (c == "dafny") then "verified" else if (c == "build") then "built" else TLA.Pick<string>([])))
   }
-  // Statuses — model.tla:56
+  // Statuses — model.tla:61
   ghost function Statuses(consts: Constants): set<string> {
     (({"pending"} + NonPassing(consts)) + (set c: string {:nowarn} | c in Checks(consts) :: TLA.At(Passing(consts), c)))
   }
-  // Phases — model.tla:59
+  // Phases — model.tla:64
   ghost function Phases(consts: Constants): set<string> {
     {"tla-model", "dafny-refine", "dafny-prove", "dafny-build", "implement", "validate"}
   }
-  // TypeOK — model.tla:106
+  // TypeOK — model.tla:111
   ghost predicate TypeOK(consts: Constants, pre: State) {
-    ((pre.content.Keys == Files(consts) && (forall k1: string {:nowarn} :: k1 in pre.content ==> (pre.content[k1] in consts.Contents))) && (pre.status.Keys == Checks(consts) && (forall k2: string {:nowarn} :: k2 in pre.status ==> (pre.status[k2] in Statuses(consts)))) && (pre.hash.Keys == Checks(consts) && (forall k3: string {:nowarn} :: k3 in pre.hash ==> (pre.hash[k3].Keys == Files(consts) && (forall k4: string {:nowarn} :: k4 in pre.hash[k3] ==> (pre.hash[k3][k4] in (consts.Contents + {consts.None})))))) && (pre.examined.Keys == Checks(consts) && (forall k5: string {:nowarn} :: k5 in pre.examined ==> (pre.examined[k5].Keys == Files(consts) && (forall k6: string {:nowarn} :: k6 in pre.examined[k5] ==> (pre.examined[k5][k6] in (consts.Contents + {consts.None})))))) && (pre.running.Keys == Checks(consts) && (forall k7: string {:nowarn} :: k7 in pre.running ==> (pre.running[k7].Keys == Files(consts) && (forall k8: string {:nowarn} :: k8 in pre.running[k7] ==> (pre.running[k7][k8] in (consts.Contents + {consts.None})))))) && (pre.phase in Phases(consts)) && (pre.entry in {"open", "forced", "unchecked"}) && (pre.asking in {false, true}))
+    ((pre.content.Keys == Files(consts) && (forall k1: string {:nowarn} :: k1 in pre.content ==> (pre.content[k1] in consts.Contents))) && (pre.status.Keys == Checks(consts) && (forall k2: string {:nowarn} :: k2 in pre.status ==> (pre.status[k2] in Statuses(consts)))) && (pre.hash.Keys == Checks(consts) && (forall k3: string {:nowarn} :: k3 in pre.hash ==> (pre.hash[k3].Keys == Files(consts) && (forall k4: string {:nowarn} :: k4 in pre.hash[k3] ==> (pre.hash[k3][k4] in (consts.Contents + {consts.None, consts.Outdated})))))) && (pre.examined.Keys == Checks(consts) && (forall k5: string {:nowarn} :: k5 in pre.examined ==> (pre.examined[k5].Keys == Files(consts) && (forall k6: string {:nowarn} :: k6 in pre.examined[k5] ==> (pre.examined[k5][k6] in (consts.Contents + {consts.None, consts.Outdated})))))) && (pre.running.Keys == Checks(consts) && (forall k7: string {:nowarn} :: k7 in pre.running ==> (pre.running[k7].Keys == Files(consts) && (forall k8: string {:nowarn} :: k8 in pre.running[k7] ==> (pre.running[k7][k8] in (consts.Contents + {consts.None, consts.Outdated})))))) && (pre.phase in Phases(consts)) && (pre.entry in {"open", "forced", "unchecked"}) && (pre.asking in {false, true}))
   }
-  // Reads — model.tla:40
+  // Reads — model.tla:44
   ghost function Reads(consts: Constants): map<string, set<string>> {
     (map c: string {:nowarn} | c in Checks(consts) :: (if (c == "tla") then {"tla"} else if (c == "dafny") then {"tla", "dfy"} else if (c == "build") then {"dfy"} else TLA.Pick<set<string>>([])))
   }
-  // Snapshot(files, c) — model.tla:46
+  // Snapshot(files, c) — model.tla:50
   ghost function Snapshot(consts: Constants, files: map<string, TLA.ModelValue>, c: string): map<string, TLA.ModelValue> {
     (map f: string {:nowarn} | f in Files(consts) :: (if (f in TLA.At(Reads(consts), c)) then TLA.At(files, f) else consts.None))
   }
-  // FreshIn(st, h, c) — model.tla:99
+  // FreshIn(st, h, c) — model.tla:104
   ghost predicate FreshIn(consts: Constants, pre: State, st: map<string, string>, h: map<string, map<string, TLA.ModelValue>>, c: string) {
     ((TLA.At(st, c) == TLA.At(Passing(consts), c)) && (TLA.At(h, c) == Snapshot(consts, pre.content, c)))
   }
-  // Fresh(c) — model.tla:103
+  // Fresh(c) — model.tla:108
   ghost predicate Fresh(consts: Constants, pre: State, c: string) {
     FreshIn(consts, pre, pre.status, pre.hash, c)
   }
-  // NoCreditForUnseenContent — model.tla:218
+  // NoCreditForUnseenContent — model.tla:234
   ghost predicate NoCreditForUnseenContent(consts: Constants, pre: State) {
     (forall c: string {:nowarn} :: c in Checks(consts) ==> (Fresh(consts, pre, c) ==> (TLA.At(pre.examined, c) == Snapshot(consts, pre.content, c))))
   }
-  // Gate(p) — model.tla:63
+  // Gate(p) — model.tla:68
   ghost function Gate(consts: Constants, p: string): set<string> {
     (if (p in {"dafny-refine", "dafny-prove"}) && !(p in {"dafny-build", "implement", "validate"}) then {"tla"} else if (p in {"dafny-build", "implement", "validate"}) && !(p in {"dafny-refine", "dafny-prove"}) then {"tla", "dafny"} else if !(p in {"dafny-refine", "dafny-prove"}) && !(p in {"dafny-build", "implement", "validate"}) then {} else TLA.Pick<set<string>>((if (p in {"dafny-refine", "dafny-prove"}) then [{"tla"}] else []) + (if (p in {"dafny-build", "implement", "validate"}) then [{"tla", "dafny"}] else [])))
   }
-  // GatedPhases — model.tla:66
+  // GatedPhases — model.tla:71
   ghost function GatedPhases(consts: Constants): set<string> {
     (set p: string {:nowarn} | p in Phases(consts) && !(Gate(consts, p) == {}))
   }
-  // GateOpenIn(st, h, p) — model.tla:100
+  // GateOpenIn(st, h, p) — model.tla:105
   ghost predicate GateOpenIn(consts: Constants, pre: State, st: map<string, string>, h: map<string, map<string, TLA.ModelValue>>, p: string) {
     ((forall c: string {:nowarn} :: c in Gate(consts, p) ==> FreshIn(consts, pre, st, h, c)) && ((p in GatedPhases(consts)) ==> !(pre.asking)))
   }
-  // GateOpen(p) — model.tla:104
+  // GateOpen(p) — model.tla:109
   ghost predicate GateOpen(consts: Constants, pre: State, p: string) {
     GateOpenIn(consts, pre, pre.status, pre.hash, p)
   }
-  // NonPassingNeverOpens — model.tla:222
+  // NonPassingNeverOpens — model.tla:238
   ghost predicate NonPassingNeverOpens(consts: Constants, pre: State) {
     (forall p: string {:nowarn} :: p in Phases(consts) ==> (GateOpen(consts, pre, p) ==> (forall c: string {:nowarn} :: c in Gate(consts, p) ==> (TLA.At(pre.status, c) == TLA.At(Passing(consts), c)))))
   }
-  // EntrySound — model.tla:227
+  // EntrySound — model.tla:243
   ghost predicate EntrySound(consts: Constants, pre: State) {
     ((pre.phase in GatedPhases(consts)) ==> (pre.entry in {"open", "forced"}))
   }
-  // ClosedOnlyByValidate — model.tla:231
+  // ClosedOnlyByValidate — model.tla:247
   ghost predicate ClosedOnlyByValidate(consts: Constants, pre: State) {
     ((pre.phase == "validate") ==> (pre.entry == "open"))
   }
-  // OpenQuestionCloses — model.tla:235
+  // OpenQuestionCloses — model.tla:251
   ghost predicate OpenQuestionCloses(consts: Constants, pre: State) {
     (pre.asking ==> (forall p: string {:nowarn} :: p in GatedPhases(consts) ==> !(GateOpen(consts, pre, p))))
   }
-  // Inv — model.tla:256
+  // Inv — model.tla:279
   ghost predicate Inv(consts: Constants, pre: State) {
     (TypeOK(consts, pre) && NoCreditForUnseenContent(consts, pre) && NonPassingNeverOpens(consts, pre) && EntrySound(consts, pre) && ClosedOnlyByValidate(consts, pre) && OpenQuestionCloses(consts, pre))
   }
-  // NoSnapshot — model.tla:47
+  // NoSnapshot — model.tla:51
   ghost function NoSnapshot(consts: Constants): map<string, TLA.ModelValue> {
     (map f: string {:nowarn} | f in Files(consts) :: consts.None)
   }
-  // Init — model.tla:116
+  // Init — model.tla:121
   ghost predicate Init(consts: Constants, pre: State) {
     ((pre.content.Keys == Files(consts) && (forall k1: string {:nowarn} :: k1 in pre.content ==> (pre.content[k1] in consts.Contents))) && (pre.status == (map c: string {:nowarn} | c in Checks(consts) :: "pending")) && (pre.hash == (map c: string {:nowarn} | c in Checks(consts) :: NoSnapshot(consts))) && (pre.examined == (map c: string {:nowarn} | c in Checks(consts) :: NoSnapshot(consts))) && (pre.running == (map c: string {:nowarn} | c in Checks(consts) :: NoSnapshot(consts))) && (pre.phase == "tla-model") && (pre.entry == "open") && (pre.asking == false))
   }
-  // Edit(f, v) — model.tla:130
+  // Edit(f, v) — model.tla:135
   ghost predicate Edit(consts: Constants, pre: State, post: State, f: string, v: TLA.ModelValue) {
     (!(v == TLA.At(pre.content, f)) && (post.content == TLA.Put(pre.content, f, v)) && (post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.running == pre.running && post.phase == pre.phase && post.entry == pre.entry && post.asking == pre.asking))
   }
-  // Ask — model.tla:136
+  // Ask — model.tla:141
   ghost predicate Ask(consts: Constants, pre: State, post: State) {
     ((post.asking == true) && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.running == pre.running && post.phase == pre.phase && post.entry == pre.entry))
   }
-  // Settle(left) — model.tla:141
-  ghost predicate Settle(consts: Constants, pre: State, post: State, left: bool) {
-    (pre.asking && (post.asking == left) && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.running == pre.running && post.phase == pre.phase && post.entry == pre.entry))
+  // BeforeAnswer — model.tla:52
+  ghost function BeforeAnswer(consts: Constants): map<string, TLA.ModelValue> {
+    (map f: string {:nowarn} | f in Files(consts) :: (if (f == "tla") then consts.Outdated else consts.None))
   }
-  // StartCheck(c) — model.tla:148
+  // Lapse(m) — model.tla:146
+  ghost function Lapse(consts: Constants, m: map<string, map<string, TLA.ModelValue>>): map<string, map<string, TLA.ModelValue>> {
+    (if (TLA.At(m, "tla") == NoSnapshot(consts)) then m else TLA.Put(m, "tla", BeforeAnswer(consts)))
+  }
+  // Settle(left, answered) — model.tla:151
+  ghost predicate Settle(consts: Constants, pre: State, post: State, left: bool, answered: bool) {
+    (pre.asking && (post.asking == left) && (post.hash == (if answered then Lapse(consts, pre.hash) else pre.hash)) && (post.examined == (if answered then Lapse(consts, pre.examined) else pre.examined)) && (post.running == (if answered then Lapse(consts, pre.running) else pre.running)) && (post.content == pre.content && post.status == pre.status && post.phase == pre.phase && post.entry == pre.entry))
+  }
+  // StartCheck(c) — model.tla:161
   ghost predicate StartCheck(consts: Constants, pre: State, post: State, c: string) {
     ((TLA.At(pre.running, c) == NoSnapshot(consts)) && (post.running == TLA.Put(pre.running, c, Snapshot(consts, pre.content, c))) && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.phase == pre.phase && post.entry == pre.entry && post.asking == pre.asking))
   }
-  // StartBuild — model.tla:155
+  // StartBuild — model.tla:169
   ghost predicate StartBuild(consts: Constants, pre: State, post: State) {
-    ((TLA.At(pre.running, "build") == NoSnapshot(consts)) && (post.running == TLA.Put(pre.running, "build", Snapshot(consts, pre.content, "build"))) && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.phase == pre.phase && post.entry == pre.entry && post.asking == pre.asking))
+    (!(pre.asking) && (TLA.At(pre.running, "build") == NoSnapshot(consts)) && (post.running == TLA.Put(pre.running, "build", Snapshot(consts, pre.content, "build"))) && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.phase == pre.phase && post.entry == pre.entry && post.asking == pre.asking))
   }
-  // st — model.tla:164
+  // st — model.tla:179
   ghost function FinishCheck_st(consts: Constants, pre: State, c: string, v: string): map<string, string> {
     TLA.Put(pre.status, c, v)
   }
-  // h — model.tla:165
+  // h — model.tla:180
   ghost function FinishCheck_h(consts: Constants, pre: State, c: string): map<string, map<string, TLA.ModelValue>> {
     TLA.Put(pre.hash, c, TLA.At(pre.running, c))
   }
-  // AutoTarget(c) — model.tla:81
+  // AutoTarget(c) — model.tla:86
   ghost function AutoTarget(consts: Constants, c: string): string {
     (if (c == "tla") then "dafny-refine" else if (c == "dafny") then "dafny-build" else if (c == "build") then "implement" else TLA.Pick<string>([]))
   }
-  // target — model.tla:166
+  // target — model.tla:181
   ghost function FinishCheck_target(consts: Constants, c: string): string {
     AutoTarget(consts, c)
   }
-  // open — model.tla:167
+  // open — model.tla:182
   ghost predicate FinishCheck_open(consts: Constants, pre: State, c: string, v: string) {
     GateOpenIn(consts, pre, FinishCheck_st(consts, pre, c, v), FinishCheck_h(consts, pre, c), FinishCheck_target(consts, c))
   }
-  // own — model.tla:170
+  // own — model.tla:185
   ghost predicate FinishCheck_own(consts: Constants, pre: State, c: string, v: string) {
     FreshIn(consts, pre, FinishCheck_st(consts, pre, c, v), FinishCheck_h(consts, pre, c), c)
   }
-  // Rank — model.tla:72
+  // Rank — model.tla:77
   ghost function Rank(consts: Constants): map<string, int> {
     (map p: string {:nowarn} | p in Phases(consts) :: (if (p == "tla-model") then 0 else if (p == "dafny-refine") then 1 else if (p == "dafny-prove") then 2 else if (p == "dafny-build") then 3 else if (p == "implement") then 4 else if (p == "validate") then 5 else TLA.Pick<int>([])))
   }
-  // fwd — model.tla:173
+  // fwd — model.tla:188
   ghost predicate FinishCheck_fwd(consts: Constants, pre: State, c: string) {
     (TLA.At(Rank(consts), FinishCheck_target(consts, c)) > TLA.At(Rank(consts), pre.phase))
   }
-  // move — model.tla:174
+  // move — model.tla:189
   ghost predicate FinishCheck_move(consts: Constants, pre: State, v: string, c: string) {
     ((((v == TLA.At(Passing(consts), c)) && FinishCheck_open(consts, pre, c, v)) && FinishCheck_own(consts, pre, c, v)) && FinishCheck_fwd(consts, pre, c))
   }
-  // FinishCheck(c, v) — model.tla:162
+  // FinishCheck(c, v) — model.tla:177
   ghost predicate FinishCheck(consts: Constants, pre: State, post: State, c: string, v: string) {
     (!(TLA.At(pre.running, c) == NoSnapshot(consts)) && ((post.status == FinishCheck_st(consts, pre, c, v)) && (post.hash == FinishCheck_h(consts, pre, c)) && (post.examined == TLA.Put(pre.examined, c, TLA.At(pre.running, c))) && (post.running == TLA.Put(pre.running, c, NoSnapshot(consts))) && (if FinishCheck_move(consts, pre, v, c) then ((post.phase == FinishCheck_target(consts, c)) && (post.entry == (if FinishCheck_open(consts, pre, c, v) then "open" else "unchecked"))) else (post.phase == pre.phase && post.entry == pre.entry))) && (post.content == pre.content && post.asking == pre.asking))
   }
-  // Verdicts(c) — model.tla:55
+  // Verdicts(c) — model.tla:60
   ghost function Verdicts(consts: Constants, c: string): set<string> {
     ({TLA.At(Passing(consts), c)} + NonPassing(consts))
   }
-  // Enter(p) — model.tla:188
+  // Enter(p) — model.tla:203
   ghost predicate Enter(consts: Constants, pre: State, post: State, p: string) {
-    ((post.phase == p) && (post.entry == (if GateOpen(consts, pre, p) then "open" else "forced")) && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.running == pre.running && post.asking == pre.asking))
+    (((p in GatedPhases(consts)) ==> !(pre.asking)) && (post.phase == p) && (post.entry == (if GateOpen(consts, pre, p) then "open" else "forced")) && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.running == pre.running && post.asking == pre.asking))
   }
-  // Enterable — model.tla:69
+  // Enterable — model.tla:74
   ghost function Enterable(consts: Constants): set<string> {
     (Phases(consts) - {"validate"})
   }
-  // Validate — model.tla:195
+  // Validate — model.tla:211
   ghost predicate Validate(consts: Constants, pre: State, post: State) {
     (GateOpen(consts, pre, "validate") && !(TLA.At(pre.status, "build") == "failed") && (post.phase == "validate") && (post.entry == "open") && (post.content == pre.content && post.status == pre.status && post.hash == pre.hash && post.examined == pre.examined && post.running == pre.running && post.asking == pre.asking))
   }

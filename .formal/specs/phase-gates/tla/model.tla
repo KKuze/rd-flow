@@ -7,7 +7,9 @@
   ----------------
   - Two groups of input files: everything under tla/ ("tla") and the Dafny
     sources ("dfy"). Their content is a value from `Contents`; equal
-    content == equal hash (content-addressed, no collisions).
+    content == equal hash (content-addressed, no collisions). The content of
+    a group includes the tools that read it (rd-flow's own rules, TLC, Dafny):
+    replacing one is an edit like any other.
   - What each check reads (`Reads`): TLC the TLA+ files; `dafny verify` both,
     because the contract it proves is derived from the TLA+ model; `dafny
     build` the Dafny sources.
@@ -21,7 +23,8 @@
   - Phase transitions, explicit (scaffold / advance / build start, gated,
     --force allowed) and automatic (a passing check moves the phase on).
   - Questions about the requirements, reduced to whether any is open. Asking
-    and settling can happen at any time, also during a run.
+    and settling can happen at any time, also during a run. What TLC read
+    before an answer counts as `Outdated` from then on, whatever it was.
 
   Dropping `open` from `move` in FinishCheck reproduces the code as of PR #5,
   where automatic transitions ignored the target phase's gate.
@@ -31,9 +34,10 @@ EXTENDS Naturals
 
 CONSTANTS
     Contents,          \* distinct file contents, e.g. {c0, c1}
-    None               \* model value: this file was not read
+    None,              \* model value: this file was not read
+    Outdated           \* model value: read before a question was answered
 
-ASSUME None \notin Contents
+ASSUME None \notin Contents /\ Outdated \notin Contents /\ None # Outdated
 
 Files  == {"tla", "dfy"}
 Checks == {"tla", "dafny", "build"}
@@ -45,7 +49,8 @@ Reads  == [c \in Checks |->
 \* What a run of c hashes: the content of the files it reads.
 Snapshot(files, c) == [f \in Files |-> IF f \in Reads[c] THEN files[f] ELSE None]
 NoSnapshot         == [f \in Files |-> None]   \* no hash recorded / no run
-Snapshots          == [Files -> Contents \cup {None}]
+BeforeAnswer       == [f \in Files |-> IF f = "tla" THEN Outdated ELSE None]
+Snapshots          == [Files -> Contents \cup {None, Outdated}]
 
 Passing == [c \in Checks |->
               CASE c = "tla"   -> "passed"
@@ -137,11 +142,19 @@ Ask ==
     /\ asking' = TRUE
     /\ UNCHANGED <<content, status, hash, examined, running, phase, entry>>
 
+\* What TLC has read, or is reading, no longer counts.
+Lapse(m) == IF m["tla"] = NoSnapshot THEN m ELSE [m EXCEPT !["tla"] = BeforeAnswer]
+
 \* `rd-flow question answer` / `withdraw`; `left`: others are still open.
-Settle(left) ==
+\* F9: after an answer the model has to be checked again, also when it stays
+\* as it is. Withdrawing decides nothing, so nothing lapses.
+Settle(left, answered) ==
     /\ asking
     /\ asking' = left
-    /\ UNCHANGED <<content, status, hash, examined, running, phase, entry>>
+    /\ hash'     = IF answered THEN Lapse(hash)     ELSE hash
+    /\ examined' = IF answered THEN Lapse(examined) ELSE examined
+    /\ running'  = IF answered THEN Lapse(running)  ELSE running
+    /\ UNCHANGED <<content, status, phase, entry>>
 
 \* `rd-flow tla check` / `rd-flow dafny verify`: never gated. F1: inputs are
 \* hashed when the run starts.
@@ -151,8 +164,10 @@ StartCheck(c) ==
     /\ UNCHANGED <<content, status, hash, examined, phase, entry, asking>>
 
 \* `rd-flow dafny build [--force]`: enforceGate("dafny-build") before the run.
-\* With --force the build also starts through a closed gate.
+\* With --force the build also starts through a gate that a check keeps
+\* closed, but not while a question is open (F8).
 StartBuild ==
+    /\ ~asking
     /\ running["build"] = NoSnapshot
     /\ running' = [running EXCEPT !["build"] = Snapshot(content, "build")]
     /\ UNCHANGED <<content, status, hash, examined, phase, entry, asking>>
@@ -183,9 +198,10 @@ FinishCheck(c, v) ==
     /\ UNCHANGED <<content, asking>>
 
 \* F4: `tla scaffold`, `dafny scaffold`, `impl scaffold`, `advance <p>`.
-\* A closed gate is refused unless --force, which records an override.
-\* Never to `validate`, not even with --force (F7).
+\* A closed gate is refused unless --force, which records an override. A
+\* question is not passed by --force (F8). Never to `validate`, not even with --force (F7).
 Enter(p) ==
+    /\ p \in GatedPhases => ~asking
     /\ phase' = p
     /\ entry' = IF GateOpen(p) THEN "open" ELSE "forced"
     /\ UNCHANGED <<content, status, hash, examined, running, asking>>
@@ -202,7 +218,7 @@ Validate ==
 Next ==
     \/ \E f \in Files, v \in Contents : Edit(f, v)
     \/ Ask
-    \/ \E left \in BOOLEAN : Settle(left)
+    \/ \E left, answered \in BOOLEAN : Settle(left, answered)
     \/ \E c \in {"tla", "dafny"} : StartCheck(c)
     \/ StartBuild
     \/ \E c \in Checks : \E v \in Verdicts(c) : FinishCheck(c, v)
@@ -212,7 +228,7 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
-\* Safety properties (requirements.md INV1–INV5)
+\* Safety properties (requirements.md INV1–INV6)
 
 \* INV1: a fresh check examined exactly the content currently on disk.
 NoCreditForUnseenContent ==
@@ -235,10 +251,17 @@ ClosedOnlyByValidate ==
 OpenQuestionCloses ==
     asking => \A p \in GatedPhases : ~GateOpen(p)
 
-\* INV5 as an action property: no step enters a gated phase then, unless
-\* forced. Covers automatic transitions and `validate` too.
+\* INV5 as an action property: no step enters a gated phase then, forced or
+\* not. Covers automatic transitions and `validate` too.
 NoEntryWhileAsking ==
-    [][(asking /\ phase' # phase /\ phase' \in GatedPhases) => entry' = "forced"]_vars
+    [][(asking /\ <<phase, entry>>' # <<phase, entry>>) => phase' \notin GatedPhases]_vars
+
+\* INV6 (action property): an answer closes every gate, and a TLA+ run that
+\* started before it will not open one.
+AnswerNeedsNewCheck ==
+    [][\A left \in BOOLEAN : Settle(left, TRUE) =>
+         /\ (\A p \in GatedPhases : ~GateOpen(p))'
+         /\ running'["tla"] # Snapshot(content, "tla")]_vars
 
 \* D1 (action property): a check that moves the phase on finishing is itself
 \* fresh afterwards — e.g. a build of an outdated spec.dfy never carries the

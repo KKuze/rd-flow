@@ -49,7 +49,7 @@ test('round trip is lossless, including strings that look like other types', () 
   m.blockers = ['null', 'true', '- dash', 'a: b'];
   const back = parseManifest(serializeManifest(m));
   assert.deepEqual(back, m);
-  assert.match(serializeManifest(m), /^schema_version: 3\n/);
+  assert.match(serializeManifest(m), /^schema_version: 4\n/);
 });
 
 test('a manifest from a newer rd-flow is refused, not downgraded', () => {

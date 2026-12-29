@@ -1,7 +1,7 @@
-schema_version: 3
+schema_version: 4
 spec: phase-gates
 created: 2026-12-20T09:30:26.547Z
-updated: 2026-12-29T10:12:02.375Z
+updated: 2026-12-29T16:43:48.832Z
 current_phase: validate
 artifacts:
   brief: draft
@@ -16,49 +16,61 @@ artifacts:
 checks:
   tla:
     status: passed
-    last_run: 2026-12-29T10:05:16.278Z
-    summary: no error found (33909388 states generated, 2084040 distinct)
+    last_run: 2026-12-29T16:41:27.406Z
+    summary: no error found (51882644 states generated, 3418800 distinct)
     exit_code: 0
-    duration_ms: 157602
-    inputs_hash: sha256:1be2c7aafb0deb8fbe6dbf504e917f4affccca6f18c91f7677bd67fec80c8ac4
-    distinct_states: 2084040
+    duration_ms: 326913
+    inputs_hash: sha256:a7b9bae2d8bb6d581ffeb43cbba7032d363fc9adde16def2d1f2c589ed4cc4fa
+    tools:
+      rd_flow: sha256:367061b88efc701aa8ee2bcd8495be975b2acbba97f378326cf31c99fe94d229
+      tla: 1.7.4 (936a262061c9)
+    answers: 0
+    distinct_states: 3418800
   dafny:
     status: verified
-    last_run: 2026-12-29T10:08:13.498Z
-    summary: 123 verified, 0 errors; contract agrees with TLC on 250 of 2084040 states and 3474 steps (sampled)
+    last_run: 2026-12-29T16:43:16.352Z
+    summary: 129 verified, 0 errors; contract agrees with TLC on 250 of 3418800 states and 3130 steps (sampled)
     exit_code: 0
-    duration_ms: 79316
-    inputs_hash: sha256:2e3d4d4f2f21d2106f9b28d17c06363a1a1e35a89125a34edb6dece292f18129
+    duration_ms: 108655
+    inputs_hash: sha256:cdf59d1c80061e3a6183621a06b9bf786f5e4b07247ff8e1803e9a7c1c4deac9
+    tools:
+      rd_flow: sha256:5d9c12ee5a243f23142ddb4f977006bbb2c3f61f44164c2da03b9f5f5d1a7cd9
+      tla: 1.7.4 (936a262061c9)
+      dafny: 4.9.1
   dafny_build:
     status: built
-    last_run: 2026-12-29T10:08:41.661Z
+    last_run: 2026-12-29T16:43:41.141Z
     summary: dafny build --target js produced 2 file(s)
     target: js
     exit_code: 0
-    duration_ms: 22361
-    inputs_hash: sha256:8f2cd18acaf6839162ecc2325be60bcc4ca659d3199e33e4f1c2761613b4c7b0
+    duration_ms: 24532
+    inputs_hash: sha256:36f80288d4b271a5a0cf4b12bb6b32224ee70aff9dd1c84efa0e544ded3472aa
+    tools:
+      rd_flow: sha256:40349eb08a993e7dc108047b4488a35a6f068e3a49ee59c0c0000053fe647db3
+      dafny: 4.9.1
   validation:
     status: passed
-    last_run: 2026-12-29T10:12:02.371Z
-    summary: 29 mapping row(s) verified
+    last_run: 2026-12-29T16:43:48.826Z
+    summary: 31 mapping row(s) verified
     code_hashes:
-      src/services/dafny.js: sha256:a839a096bcb776de1d2b726f35a0edac9067ed256c29404b77ece9c33a8d44d8
+      src/services/dafny.js: sha256:be46a645228b00e70c0382c28fafc0f28051f6a9991f06b4b3b51fa1cd10c311
       src/services/implementation.js: sha256:b3cb26c2e5873e983a87dbd274558d1a7a805900100bc0abc6c2080aebb3b907
-      src/services/integrity.js: sha256:e5a91a3d3b7a23288a1e5e5204107e7ba65b8180d91628616d41e0d1137e181a
-      src/services/manifest.js: sha256:ea9c04a3762af1c1218a7170b61be3b53be56625fb2cff82fb67c8591a1273e2
-      src/services/questions.js: sha256:f1b3fdce919f01491a49260738f4b35bbec57383819d4e84c1041c867db13e4b
-      src/services/tla.js: sha256:ad236581364e9721cdca2e7f218b7cbd197bfb0a74102740387acde57d66a874
-      src/services/validate.js: sha256:c4996ae2b15528add20c23cce6adf91e0b98eb2f2cf6d8a73b03d80799202f91
+      src/services/integrity.js: sha256:cbadd0ee2e7bbb211b98f77fc6900d75cdae54a9e16fabb03d9e60dd1e615b6a
+      src/services/manifest.js: sha256:16fa1eb984d8e8c61cf465b43234cbfe4c5da866beb974946dca7925c0623e24
+      src/services/provenance.js: sha256:204a9c6c58b42179aa42377cf338646e1690bcaf7eae8f65718b269424d79f22
+      src/services/questions.js: sha256:07f1b378621fcd0466119f1b26992696a840ab65b183e11d4d6165534ca0c13c
+      src/services/tla.js: sha256:a165da6b32423df8c44d989b2347fb355016632be3f22e94a474a769294a0760
+      src/services/validate.js: sha256:728ac7e00aec0bc850a6099fbeb925a660b0ef00650f34123b785f0137768685
       src/services/workflow.js: sha256:55fb2cc5f471a9fa60f9788508c149eb34420b5abf0c0c363eb8a6445b0fd6a7
       src/utils/lock.js: sha256:8967f013f40950a6bc7bbb2c3f02eb308c678378861bbef672cf79c12bd564a3
       src/workflow/phases.js: sha256:81e4ee6780e1da4bfc236f0802e9cdd1fb20e982bfa5bf266d700cb259dfb15b
       test/phase-gates.test.js: sha256:3a0e4a28601ca8a1dbcfff98c4c84ad74437eccfa992f478376ce210c2ac1bbe
     spec_hashes:
-      .formal/specs/phase-gates/requirements.md: sha256:3a82354b5f1dfee6dc3a2838202ed7148681c1237f5c4f16eeaad59531c079b1
-      .formal/specs/phase-gates/tla/model.tla: sha256:474b91fad1fb899e3846a9afdb2b4a97cd033786696c0c8f652cf15a827589cb
-      .formal/specs/phase-gates/tla/model.cfg: sha256:2d82197437bf3cd95bfc776179f903114429fae88d62d67172f7a3af6a051cfd
-      .formal/specs/phase-gates/dafny/spec.dfy: sha256:42baca0554676c3812f61a47bf73f1708f63939f3e15d9600d61412a8a2819fc
-      .formal/specs/phase-gates/dafny/gates.dfy: sha256:c70a5814bb4fb81dfe636713e3db22de5e4100f8c4de798db4e18fb28c8dba8b
+      .formal/specs/phase-gates/requirements.md: sha256:c48a51425f68c29a75acfca668f425f20fae1ba53e8f19f7ab18843f7a3d2fec
+      .formal/specs/phase-gates/tla/model.tla: sha256:28ed9acb7f13b55dfdec6f1770eaeaaa50ab6ea4af6e51e75fba4ce354f7a857
+      .formal/specs/phase-gates/tla/model.cfg: sha256:1ddc63710d915730d970f4fcca3076e7e9bbce0a4a4a3a1c976d9f0e2d7a1558
+      .formal/specs/phase-gates/dafny/spec.dfy: sha256:bf565815404fe64a5938c2e0b11abe0614edb05c701928c4c49227937bd6d9f7
+      .formal/specs/phase-gates/dafny/gates.dfy: sha256:e0d864c79439f2978456d5c129cda783cb2446dab60945cb0957459901fbf80d
 blockers: []
 overrides: []
 next_action: Spec closed. Append a one-line summary to `.formal/steering/` if useful.

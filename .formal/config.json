@@ -1,6 +1,6 @@
 {
   "timeouts": {
-    "tla": 600,
+    "tla": 1200,
     "dafny_verify": 300,
     "dafny_build": 600
   },

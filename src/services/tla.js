@@ -23,7 +23,7 @@ import { resolveTool } from './tools.js';
 import { toModuleName } from '../utils/names.js';
 import { redactPaths, runProcess } from './runner.js';
 import { timeoutMs } from './config.js';
-import { autoAdvance, inputsHash } from './integrity.js';
+import { autoAdvance, origin } from './integrity.js';
 
 // TLC's EC.ExitStatus violation codes.
 const TLC_VIOLATION = {
@@ -62,7 +62,7 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
   }
 
   // Hash *before* running so an edit during a long check can't be credited.
-  const hash = inputsHash(projectRoot, name, 'tla');
+  const from = origin(projectRoot, name, 'tla', readManifest(projectRoot, name));
   const run = invokeTLC(projectRoot, p, timeoutMs(projectRoot, 'tla', timeout));
   const { invariants, properties, limits } = parseConfig(readFile(p.tla.cfg));
   const verdict = interpretTlc(run, invariants.length + properties.length);
@@ -84,7 +84,7 @@ export function runCheck(projectRoot, name, { timeout } = {}) {
       summary: verdict.summary,
       exit_code: run.exitCode,
       duration_ms: run.durationMs,
-      inputs_hash: hash,
+      ...from,
       ...(verdict.stats && { distinct_states: verdict.stats.distinct }),
     };
     if (verdict.status === 'passed') {

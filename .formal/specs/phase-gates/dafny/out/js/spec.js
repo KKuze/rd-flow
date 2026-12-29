@@ -1286,18 +1286,20 @@ let Model = (function() {
     constructor(tag) {
       this.$tag = tag;
     }
-    static create_Constants(Contents, None) {
+    static create_Constants(Contents, None, Outdated) {
       let $dt = new Constants(0);
       $dt.Contents = Contents;
       $dt.None = None;
+      $dt.Outdated = Outdated;
       return $dt;
     }
     get is_Constants() { return this.$tag === 0; }
     get dtor_Contents() { return this.Contents; }
     get dtor_None() { return this.None; }
+    get dtor_Outdated() { return this.Outdated; }
     toString() {
       if (this.$tag === 0) {
-        return "Model.Constants.Constants" + "(" + _dafny.toString(this.Contents) + ", " + _dafny.toString(this.None) + ")";
+        return "Model.Constants.Constants" + "(" + _dafny.toString(this.Contents) + ", " + _dafny.toString(this.None) + ", " + _dafny.toString(this.Outdated) + ")";
       } else  {
         return "<unexpected>";
       }
@@ -1306,13 +1308,13 @@ let Model = (function() {
       if (this === other) {
         return true;
       } else if (this.$tag === 0) {
-        return other.$tag === 0 && _dafny.areEqual(this.Contents, other.Contents) && _dafny.areEqual(this.None, other.None);
+        return other.$tag === 0 && _dafny.areEqual(this.Contents, other.Contents) && _dafny.areEqual(this.None, other.None) && _dafny.areEqual(this.Outdated, other.Outdated);
       } else  {
         return false; // unexpected
       }
     }
     static Default() {
-      return Model.Constants.create_Constants(_dafny.Set.Empty, _dafny.Seq.UnicodeFromString(""));
+      return Model.Constants.create_Constants(_dafny.Set.Empty, _dafny.Seq.UnicodeFromString(""), _dafny.Seq.UnicodeFromString(""));
     }
     static Rtd() {
       return class {
@@ -1423,16 +1425,16 @@ let Gates = (function() {
       let _source0 = c;
       {
         if (_source0.is_Tla) {
-          return Gates.Hash.create_Hash(Gates.Option.create_Some((s).dtor_tlaInput), Gates.Option.create_None());
+          return Gates.Hash.create_Hash(Gates.Option.create_Some((s).dtor_tlaInput), Gates.Option.create_None(), Gates.Option.create_Some((s).dtor_answers));
         }
       }
       {
         if (_source0.is_Dafny) {
-          return Gates.Hash.create_Hash(Gates.Option.create_Some((s).dtor_tlaInput), Gates.Option.create_Some((s).dtor_dfyInput));
+          return Gates.Hash.create_Hash(Gates.Option.create_Some((s).dtor_tlaInput), Gates.Option.create_Some((s).dtor_dfyInput), Gates.Option.create_None());
         }
       }
       {
-        return Gates.Hash.create_Hash(Gates.Option.create_None(), Gates.Option.create_Some((s).dtor_dfyInput));
+        return Gates.Hash.create_Hash(Gates.Option.create_None(), Gates.Option.create_Some((s).dtor_dfyInput), Gates.Option.create_None());
       }
     };
     static SetRec(s, c, r) {
@@ -1441,20 +1443,20 @@ let Gates = (function() {
         if (_source0.is_Tla) {
           let _0_dt__update__tmp_h0 = s;
           let _1_dt__update_htla_h0 = r;
-          return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, _1_dt__update_htla_h0, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions);
+          return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, _1_dt__update_htla_h0, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions, (_0_dt__update__tmp_h0).dtor_answers);
         }
       }
       {
         if (_source0.is_Dafny) {
           let _2_dt__update__tmp_h1 = s;
           let _3_dt__update_hdafny_h0 = r;
-          return Gates.State.create_State((_2_dt__update__tmp_h1).dtor_tlaInput, (_2_dt__update__tmp_h1).dtor_dfyInput, (_2_dt__update__tmp_h1).dtor_tla, _3_dt__update_hdafny_h0, (_2_dt__update__tmp_h1).dtor_build, (_2_dt__update__tmp_h1).dtor_phase, (_2_dt__update__tmp_h1).dtor_overrides, (_2_dt__update__tmp_h1).dtor_openQuestions);
+          return Gates.State.create_State((_2_dt__update__tmp_h1).dtor_tlaInput, (_2_dt__update__tmp_h1).dtor_dfyInput, (_2_dt__update__tmp_h1).dtor_tla, _3_dt__update_hdafny_h0, (_2_dt__update__tmp_h1).dtor_build, (_2_dt__update__tmp_h1).dtor_phase, (_2_dt__update__tmp_h1).dtor_overrides, (_2_dt__update__tmp_h1).dtor_openQuestions, (_2_dt__update__tmp_h1).dtor_answers);
         }
       }
       {
         let _4_dt__update__tmp_h2 = s;
         let _5_dt__update_hbuild_h0 = r;
-        return Gates.State.create_State((_4_dt__update__tmp_h2).dtor_tlaInput, (_4_dt__update__tmp_h2).dtor_dfyInput, (_4_dt__update__tmp_h2).dtor_tla, (_4_dt__update__tmp_h2).dtor_dafny, _5_dt__update_hbuild_h0, (_4_dt__update__tmp_h2).dtor_phase, (_4_dt__update__tmp_h2).dtor_overrides, (_4_dt__update__tmp_h2).dtor_openQuestions);
+        return Gates.State.create_State((_4_dt__update__tmp_h2).dtor_tlaInput, (_4_dt__update__tmp_h2).dtor_dfyInput, (_4_dt__update__tmp_h2).dtor_tla, (_4_dt__update__tmp_h2).dtor_dafny, _5_dt__update_hbuild_h0, (_4_dt__update__tmp_h2).dtor_phase, (_4_dt__update__tmp_h2).dtor_overrides, (_4_dt__update__tmp_h2).dtor_openQuestions, (_4_dt__update__tmp_h2).dtor_answers);
       }
     };
     static InterpretTlc(r) {
@@ -1595,7 +1597,7 @@ let Gates = (function() {
       }
     };
     static GateOpen(s, p) {
-      return (((!(!(Gates.__default.Gate(p)).equals(_dafny.Set.fromElements())) || (((s).dtor_openQuestions).isEqualTo(_dafny.ZERO))) && (!((Gates.__default.Gate(p)).contains(Gates.Check.create_Tla())) || (Gates.__default.CheckSatisfied(s, Gates.Check.create_Tla())))) && (!((Gates.__default.Gate(p)).contains(Gates.Check.create_Dafny())) || (Gates.__default.CheckSatisfied(s, Gates.Check.create_Dafny())))) && (!((Gates.__default.Gate(p)).contains(Gates.Check.create_Build())) || (Gates.__default.CheckSatisfied(s, Gates.Check.create_Build())));
+      return (((!(Gates.__default.Waiting(s, p))) && (!((Gates.__default.Gate(p)).contains(Gates.Check.create_Tla())) || (Gates.__default.CheckSatisfied(s, Gates.Check.create_Tla())))) && (!((Gates.__default.Gate(p)).contains(Gates.Check.create_Dafny())) || (Gates.__default.CheckSatisfied(s, Gates.Check.create_Dafny())))) && (!((Gates.__default.Gate(p)).contains(Gates.Check.create_Build())) || (Gates.__default.CheckSatisfied(s, Gates.Check.create_Build())));
     };
     static Rank(p) {
       let _source0 = p;
@@ -1663,28 +1665,38 @@ let Gates = (function() {
       let _0_dt__update__tmp_h0 = s;
       let _1_dt__update_hdfyInput_h0 = dfyInput;
       let _2_dt__update_htlaInput_h0 = tlaInput;
-      return Gates.State.create_State(_2_dt__update_htlaInput_h0, _1_dt__update_hdfyInput_h0, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions);
+      return Gates.State.create_State(_2_dt__update_htlaInput_h0, _1_dt__update_hdfyInput_h0, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions, (_0_dt__update__tmp_h0).dtor_answers);
     };
     static Ask(s) {
       let _0_dt__update__tmp_h0 = s;
       let _1_dt__update_hopenQuestions_h0 = ((s).dtor_openQuestions).plus(_dafny.ONE);
-      return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_overrides, _1_dt__update_hopenQuestions_h0);
+      return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_overrides, _1_dt__update_hopenQuestions_h0, (_0_dt__update__tmp_h0).dtor_answers);
     };
-    static Settle(s) {
+    static Settle(s, answered) {
       let _pat_let_tv0 = s;
+      let _pat_let_tv1 = s;
+      let _pat_let_tv2 = answered;
+      let _pat_let_tv3 = s;
       if (((s).dtor_openQuestions).isEqualTo(_dafny.ZERO)) {
         return Gates.Option.create_None();
       } else {
         return Gates.Option.create_Some(function (_pat_let0_0) {
   return function (_0_dt__update__tmp_h0) {
     return function (_pat_let1_0) {
-      return function (_1_dt__update_hopenQuestions_h0) {
-        return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_overrides, _1_dt__update_hopenQuestions_h0);
+      return function (_1_dt__update_hanswers_h0) {
+        return function (_pat_let2_0) {
+          return function (_2_dt__update_hopenQuestions_h0) {
+            return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_overrides, _2_dt__update_hopenQuestions_h0, _1_dt__update_hanswers_h0);
+          }(_pat_let2_0);
+        }(((_pat_let_tv3).dtor_openQuestions).minus(_dafny.ONE));
       }(_pat_let1_0);
-    }(((_pat_let_tv0).dtor_openQuestions).minus(_dafny.ONE));
+    }(((_pat_let_tv2) ? (((_pat_let_tv0).dtor_answers).plus(_dafny.ONE)) : ((_pat_let_tv1).dtor_answers)));
   }(_pat_let0_0);
 }(s));
       }
+    };
+    static Waiting(s, p) {
+      return (!(Gates.__default.Gate(p)).equals(_dafny.Set.fromElements())) && ((_dafny.ZERO).isLessThan((s).dtor_openQuestions));
     };
     static Enter(s, p, force) {
       let _pat_let_tv0 = p;
@@ -1694,28 +1706,28 @@ let Gates = (function() {
       if (_dafny.areEqual(p, Gates.Phase.create_Validate())) {
         return Gates.Option.create_None();
       } else if (Gates.__default.GateOpen(s, p)) {
-        return Gates.Option.create_Some(function (_pat_let2_0) {
+        return Gates.Option.create_Some(function (_pat_let3_0) {
   return function (_0_dt__update__tmp_h0) {
-    return function (_pat_let3_0) {
+    return function (_pat_let4_0) {
       return function (_1_dt__update_hphase_h0) {
-        return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, _1_dt__update_hphase_h0, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions);
-      }(_pat_let3_0);
+        return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, _1_dt__update_hphase_h0, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions, (_0_dt__update__tmp_h0).dtor_answers);
+      }(_pat_let4_0);
     }(_pat_let_tv0);
-  }(_pat_let2_0);
+  }(_pat_let3_0);
 }(s));
-      } else if (force) {
-        return Gates.Option.create_Some(function (_pat_let4_0) {
+      } else if ((force) && (!(Gates.__default.Waiting(s, p)))) {
+        return Gates.Option.create_Some(function (_pat_let5_0) {
   return function (_2_dt__update__tmp_h1) {
-    return function (_pat_let5_0) {
+    return function (_pat_let6_0) {
       return function (_3_dt__update_hoverrides_h0) {
-        return function (_pat_let6_0) {
+        return function (_pat_let7_0) {
           return function (_4_dt__update_hphase_h1) {
-            return Gates.State.create_State((_2_dt__update__tmp_h1).dtor_tlaInput, (_2_dt__update__tmp_h1).dtor_dfyInput, (_2_dt__update__tmp_h1).dtor_tla, (_2_dt__update__tmp_h1).dtor_dafny, (_2_dt__update__tmp_h1).dtor_build, _4_dt__update_hphase_h1, _3_dt__update_hoverrides_h0, (_2_dt__update__tmp_h1).dtor_openQuestions);
-          }(_pat_let6_0);
+            return Gates.State.create_State((_2_dt__update__tmp_h1).dtor_tlaInput, (_2_dt__update__tmp_h1).dtor_dfyInput, (_2_dt__update__tmp_h1).dtor_tla, (_2_dt__update__tmp_h1).dtor_dafny, (_2_dt__update__tmp_h1).dtor_build, _4_dt__update_hphase_h1, _3_dt__update_hoverrides_h0, (_2_dt__update__tmp_h1).dtor_openQuestions, (_2_dt__update__tmp_h1).dtor_answers);
+          }(_pat_let7_0);
         }(_pat_let_tv3);
-      }(_pat_let5_0);
+      }(_pat_let6_0);
     }(_dafny.Seq.Concat((_pat_let_tv1).dtor_overrides, _dafny.Seq.of(_pat_let_tv2)));
-  }(_pat_let4_0);
+  }(_pat_let5_0);
 }(s));
       } else {
         return Gates.Option.create_None();
@@ -1725,15 +1737,15 @@ let Gates = (function() {
       let _pat_let_tv0 = s;
       if (Gates.__default.GateOpen(s, Gates.Phase.create_DafnyBuild())) {
         return Gates.Option.create_Some(s);
-      } else if (force) {
-        return Gates.Option.create_Some(function (_pat_let7_0) {
+      } else if ((force) && (!(Gates.__default.Waiting(s, Gates.Phase.create_DafnyBuild())))) {
+        return Gates.Option.create_Some(function (_pat_let8_0) {
   return function (_0_dt__update__tmp_h0) {
-    return function (_pat_let8_0) {
+    return function (_pat_let9_0) {
       return function (_1_dt__update_hoverrides_h0) {
-        return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, _1_dt__update_hoverrides_h0, (_0_dt__update__tmp_h0).dtor_openQuestions);
-      }(_pat_let8_0);
+        return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, (_0_dt__update__tmp_h0).dtor_phase, _1_dt__update_hoverrides_h0, (_0_dt__update__tmp_h0).dtor_openQuestions, (_0_dt__update__tmp_h0).dtor_answers);
+      }(_pat_let9_0);
     }(_dafny.Seq.Concat((_pat_let_tv0).dtor_overrides, _dafny.Seq.of(Gates.Phase.create_DafnyBuild())));
-  }(_pat_let7_0);
+  }(_pat_let8_0);
 }(s));
       } else {
         return Gates.Option.create_None();
@@ -1743,7 +1755,7 @@ let Gates = (function() {
       if (((Gates.__default.GateOpen(s, target)) && (Gates.__default.Fresh(s, c))) && ((Gates.__default.Rank((s).dtor_phase)).isLessThan(Gates.__default.Rank(target)))) {
         let _0_dt__update__tmp_h0 = s;
         let _1_dt__update_hphase_h0 = target;
-        return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, _1_dt__update_hphase_h0, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions);
+        return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, _1_dt__update_hphase_h0, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions, (_0_dt__update__tmp_h0).dtor_answers);
       } else {
         return s;
       }
@@ -1761,14 +1773,14 @@ let Gates = (function() {
     };
     static ValidateSpec(s) {
       if ((Gates.__default.GateOpen(s, Gates.Phase.create_Validate())) && (!(Gates.__default.BuildBlocksValidation(s)))) {
-        return Gates.Option.create_Some(function (_pat_let9_0) {
+        return Gates.Option.create_Some(function (_pat_let10_0) {
   return function (_0_dt__update__tmp_h0) {
-    return function (_pat_let10_0) {
+    return function (_pat_let11_0) {
       return function (_1_dt__update_hphase_h0) {
-        return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, _1_dt__update_hphase_h0, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions);
-      }(_pat_let10_0);
+        return Gates.State.create_State((_0_dt__update__tmp_h0).dtor_tlaInput, (_0_dt__update__tmp_h0).dtor_dfyInput, (_0_dt__update__tmp_h0).dtor_tla, (_0_dt__update__tmp_h0).dtor_dafny, (_0_dt__update__tmp_h0).dtor_build, _1_dt__update_hphase_h0, (_0_dt__update__tmp_h0).dtor_overrides, (_0_dt__update__tmp_h0).dtor_openQuestions, (_0_dt__update__tmp_h0).dtor_answers);
+      }(_pat_let11_0);
     }(Gates.Phase.create_Validate());
-  }(_pat_let9_0);
+  }(_pat_let10_0);
 }(s));
       } else {
         return Gates.Option.create_None();
@@ -2127,18 +2139,20 @@ let Gates = (function() {
     constructor(tag) {
       this.$tag = tag;
     }
-    static create_Hash(tla, dfy) {
+    static create_Hash(tla, dfy, answers) {
       let $dt = new Hash(0);
       $dt.tla = tla;
       $dt.dfy = dfy;
+      $dt.answers = answers;
       return $dt;
     }
     get is_Hash() { return this.$tag === 0; }
     get dtor_tla() { return this.tla; }
     get dtor_dfy() { return this.dfy; }
+    get dtor_answers() { return this.answers; }
     toString() {
       if (this.$tag === 0) {
-        return "Gates.Hash.Hash" + "(" + _dafny.toString(this.tla) + ", " + _dafny.toString(this.dfy) + ")";
+        return "Gates.Hash.Hash" + "(" + _dafny.toString(this.tla) + ", " + _dafny.toString(this.dfy) + ", " + _dafny.toString(this.answers) + ")";
       } else  {
         return "<unexpected>";
       }
@@ -2147,13 +2161,13 @@ let Gates = (function() {
       if (this === other) {
         return true;
       } else if (this.$tag === 0) {
-        return other.$tag === 0 && _dafny.areEqual(this.tla, other.tla) && _dafny.areEqual(this.dfy, other.dfy);
+        return other.$tag === 0 && _dafny.areEqual(this.tla, other.tla) && _dafny.areEqual(this.dfy, other.dfy) && _dafny.areEqual(this.answers, other.answers);
       } else  {
         return false; // unexpected
       }
     }
     static Default() {
-      return Gates.Hash.create_Hash(Gates.Option.Default(), Gates.Option.Default());
+      return Gates.Hash.create_Hash(Gates.Option.Default(), Gates.Option.Default(), Gates.Option.Default());
     }
     static Rtd() {
       return class {
@@ -2209,7 +2223,7 @@ let Gates = (function() {
     constructor(tag) {
       this.$tag = tag;
     }
-    static create_State(tlaInput, dfyInput, tla, dafny, build, phase, overrides, openQuestions) {
+    static create_State(tlaInput, dfyInput, tla, dafny, build, phase, overrides, openQuestions, answers) {
       let $dt = new State(0);
       $dt.tlaInput = tlaInput;
       $dt.dfyInput = dfyInput;
@@ -2219,6 +2233,7 @@ let Gates = (function() {
       $dt.phase = phase;
       $dt.overrides = overrides;
       $dt.openQuestions = openQuestions;
+      $dt.answers = answers;
       return $dt;
     }
     get is_State() { return this.$tag === 0; }
@@ -2230,9 +2245,10 @@ let Gates = (function() {
     get dtor_phase() { return this.phase; }
     get dtor_overrides() { return this.overrides; }
     get dtor_openQuestions() { return this.openQuestions; }
+    get dtor_answers() { return this.answers; }
     toString() {
       if (this.$tag === 0) {
-        return "Gates.State.State" + "(" + this.tlaInput.toVerbatimString(true) + ", " + this.dfyInput.toVerbatimString(true) + ", " + _dafny.toString(this.tla) + ", " + _dafny.toString(this.dafny) + ", " + _dafny.toString(this.build) + ", " + _dafny.toString(this.phase) + ", " + _dafny.toString(this.overrides) + ", " + _dafny.toString(this.openQuestions) + ")";
+        return "Gates.State.State" + "(" + this.tlaInput.toVerbatimString(true) + ", " + this.dfyInput.toVerbatimString(true) + ", " + _dafny.toString(this.tla) + ", " + _dafny.toString(this.dafny) + ", " + _dafny.toString(this.build) + ", " + _dafny.toString(this.phase) + ", " + _dafny.toString(this.overrides) + ", " + _dafny.toString(this.openQuestions) + ", " + _dafny.toString(this.answers) + ")";
       } else  {
         return "<unexpected>";
       }
@@ -2241,13 +2257,13 @@ let Gates = (function() {
       if (this === other) {
         return true;
       } else if (this.$tag === 0) {
-        return other.$tag === 0 && _dafny.areEqual(this.tlaInput, other.tlaInput) && _dafny.areEqual(this.dfyInput, other.dfyInput) && _dafny.areEqual(this.tla, other.tla) && _dafny.areEqual(this.dafny, other.dafny) && _dafny.areEqual(this.build, other.build) && _dafny.areEqual(this.phase, other.phase) && _dafny.areEqual(this.overrides, other.overrides) && _dafny.areEqual(this.openQuestions, other.openQuestions);
+        return other.$tag === 0 && _dafny.areEqual(this.tlaInput, other.tlaInput) && _dafny.areEqual(this.dfyInput, other.dfyInput) && _dafny.areEqual(this.tla, other.tla) && _dafny.areEqual(this.dafny, other.dafny) && _dafny.areEqual(this.build, other.build) && _dafny.areEqual(this.phase, other.phase) && _dafny.areEqual(this.overrides, other.overrides) && _dafny.areEqual(this.openQuestions, other.openQuestions) && _dafny.areEqual(this.answers, other.answers);
       } else  {
         return false; // unexpected
       }
     }
     static Default() {
-      return Gates.State.create_State(_dafny.Seq.UnicodeFromString(""), _dafny.Seq.UnicodeFromString(""), Gates.CheckRecord.Default(), Gates.CheckRecord.Default(), Gates.CheckRecord.Default(), Gates.Phase.Default(), _dafny.Seq.of(), _dafny.ZERO);
+      return Gates.State.create_State(_dafny.Seq.UnicodeFromString(""), _dafny.Seq.UnicodeFromString(""), Gates.CheckRecord.Default(), Gates.CheckRecord.Default(), Gates.CheckRecord.Default(), Gates.Phase.Default(), _dafny.Seq.of(), _dafny.ZERO, _dafny.ZERO);
     }
     static Rtd() {
       return class {
@@ -2637,14 +2653,14 @@ let PhaseGates = (function() {
         return Gates.Option.create_Some((v));
       }
     };
-    static HashOf(consts, h) {
-      return Gates.Hash.create_Hash(PhaseGates.__default.Part(consts, (h).get(_dafny.Seq.UnicodeFromString("tla"))), PhaseGates.__default.Part(consts, (h).get(_dafny.Seq.UnicodeFromString("dfy"))));
+    static HashOf(consts, h, c) {
+      return Gates.Hash.create_Hash(PhaseGates.__default.Part(consts, (h).get(_dafny.Seq.UnicodeFromString("tla"))), PhaseGates.__default.Part(consts, (h).get(_dafny.Seq.UnicodeFromString("dfy"))), ((!_dafny.areEqual(c, _dafny.Seq.UnicodeFromString("tla"))) ? (Gates.Option.create_None()) : (((_dafny.areEqual((h).get(_dafny.Seq.UnicodeFromString("tla")), (consts).dtor_Outdated)) ? (Gates.Option.create_Some(_dafny.ZERO)) : (Gates.Option.create_Some(_dafny.ONE))))));
     };
     static Record(consts, s, c) {
-      return Gates.CheckRecord.create_CheckRecord(PhaseGates.__default.StatusOf(((s).dtor_status).get(c)), Gates.Option.create_Some(PhaseGates.__default.HashOf(consts, ((s).dtor_hash).get(c))));
+      return Gates.CheckRecord.create_CheckRecord(PhaseGates.__default.StatusOf(((s).dtor_status).get(c)), Gates.Option.create_Some(PhaseGates.__default.HashOf(consts, ((s).dtor_hash).get(c), c)));
     };
     static Abs(consts, s) {
-      return Gates.State.create_State((((s).dtor_content).get(_dafny.Seq.UnicodeFromString("tla"))), (((s).dtor_content).get(_dafny.Seq.UnicodeFromString("dfy"))), PhaseGates.__default.Record(consts, s, _dafny.Seq.UnicodeFromString("tla")), PhaseGates.__default.Record(consts, s, _dafny.Seq.UnicodeFromString("dafny")), PhaseGates.__default.Record(consts, s, _dafny.Seq.UnicodeFromString("build")), PhaseGates.__default.PhaseOf((s).dtor_phase), _dafny.Seq.of(), (((s).dtor_asking) ? (_dafny.ONE) : (_dafny.ZERO)));
+      return Gates.State.create_State((((s).dtor_content).get(_dafny.Seq.UnicodeFromString("tla"))), (((s).dtor_content).get(_dafny.Seq.UnicodeFromString("dfy"))), PhaseGates.__default.Record(consts, s, _dafny.Seq.UnicodeFromString("tla")), PhaseGates.__default.Record(consts, s, _dafny.Seq.UnicodeFromString("dafny")), PhaseGates.__default.Record(consts, s, _dafny.Seq.UnicodeFromString("build")), PhaseGates.__default.PhaseOf((s).dtor_phase), _dafny.Seq.of(), (((s).dtor_asking) ? (_dafny.ONE) : (_dafny.ZERO)), _dafny.ONE);
     };
     static Snap(consts, s, c) {
       return _dafny.Map.Empty.slice().updateUnsafe(_dafny.Seq.UnicodeFromString("tla"),((_dafny.areEqual(c, _dafny.Seq.UnicodeFromString("build"))) ? ((consts).dtor_None) : (((s).dtor_content).get(_dafny.Seq.UnicodeFromString("tla"))))).updateUnsafe(_dafny.Seq.UnicodeFromString("dfy"),((_dafny.areEqual(c, _dafny.Seq.UnicodeFromString("tla"))) ? ((consts).dtor_None) : (((s).dtor_content).get(_dafny.Seq.UnicodeFromString("dfy")))));
@@ -2684,14 +2700,14 @@ let PhaseGates = (function() {
       let _pat_let_tv0 = pre;
       let _pat_let_tv1 = f;
       let _pat_let_tv2 = v;
-      outcome = TLA.Outcome.create_Done(function (_pat_let11_0) {
+      outcome = TLA.Outcome.create_Done(function (_pat_let12_0) {
   return function (_0_dt__update__tmp_h0) {
-    return function (_pat_let12_0) {
+    return function (_pat_let13_0) {
       return function (_1_dt__update_hcontent_h0) {
         return Model.State.create_State(_1_dt__update_hcontent_h0, (_0_dt__update__tmp_h0).dtor_status, (_0_dt__update__tmp_h0).dtor_hash, (_0_dt__update__tmp_h0).dtor_examined, (_0_dt__update__tmp_h0).dtor_running, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry, (_0_dt__update__tmp_h0).dtor_asking);
-      }(_pat_let12_0);
+      }(_pat_let13_0);
     }(((_pat_let_tv0).dtor_content).update(_pat_let_tv1, _pat_let_tv2));
-  }(_pat_let11_0);
+  }(_pat_let12_0);
 }(pre));
       return outcome;
       return outcome;
@@ -2701,43 +2717,83 @@ let PhaseGates = (function() {
       let _0_after;
       _0_after = Gates.__default.Ask(PhaseGates.__default.Abs(consts, pre));
       let _pat_let_tv0 = _0_after;
-      outcome = TLA.Outcome.create_Done(function (_pat_let13_0) {
+      outcome = TLA.Outcome.create_Done(function (_pat_let14_0) {
   return function (_1_dt__update__tmp_h0) {
-    return function (_pat_let14_0) {
+    return function (_pat_let15_0) {
       return function (_2_dt__update_hasking_h0) {
         return Model.State.create_State((_1_dt__update__tmp_h0).dtor_content, (_1_dt__update__tmp_h0).dtor_status, (_1_dt__update__tmp_h0).dtor_hash, (_1_dt__update__tmp_h0).dtor_examined, (_1_dt__update__tmp_h0).dtor_running, (_1_dt__update__tmp_h0).dtor_phase, (_1_dt__update__tmp_h0).dtor_entry, _2_dt__update_hasking_h0);
-      }(_pat_let14_0);
+      }(_pat_let15_0);
     }((_dafny.ZERO).isLessThan((_pat_let_tv0).dtor_openQuestions));
-  }(_pat_let13_0);
+  }(_pat_let14_0);
 }(pre));
       return outcome;
       return outcome;
     }
-    static Settle(consts, pre, left) {
+    static Settle(consts, pre, left, answered) {
       let outcome = TLA.Outcome.Default();
       let _0_before;
       let _1_dt__update__tmp_h0 = PhaseGates.__default.Abs(consts, pre);
       let _2_dt__update_hopenQuestions_h0 = ((!((pre).dtor_asking)) ? (_dafny.ZERO) : (((left) ? (new BigNumber(2)) : (_dafny.ONE))));
-      _0_before = Gates.State.create_State((_1_dt__update__tmp_h0).dtor_tlaInput, (_1_dt__update__tmp_h0).dtor_dfyInput, (_1_dt__update__tmp_h0).dtor_tla, (_1_dt__update__tmp_h0).dtor_dafny, (_1_dt__update__tmp_h0).dtor_build, (_1_dt__update__tmp_h0).dtor_phase, (_1_dt__update__tmp_h0).dtor_overrides, _2_dt__update_hopenQuestions_h0);
+      _0_before = Gates.State.create_State((_1_dt__update__tmp_h0).dtor_tlaInput, (_1_dt__update__tmp_h0).dtor_dfyInput, (_1_dt__update__tmp_h0).dtor_tla, (_1_dt__update__tmp_h0).dtor_dafny, (_1_dt__update__tmp_h0).dtor_build, (_1_dt__update__tmp_h0).dtor_phase, (_1_dt__update__tmp_h0).dtor_overrides, _2_dt__update_hopenQuestions_h0, (_1_dt__update__tmp_h0).dtor_answers);
       let _3_after;
-      _3_after = Gates.__default.Settle(_0_before);
+      _3_after = Gates.__default.Settle(_0_before, answered);
       if ((_3_after).is_None) {
         outcome = TLA.Outcome.create_Refused();
         return outcome;
       }
-      let _pat_let_tv0 = _3_after;
-      outcome = TLA.Outcome.create_Done(function (_pat_let15_0) {
+      if ((((_3_after).dtor_value).dtor_answers).isEqualTo((_0_before).dtor_answers)) {
+        let _pat_let_tv0 = _3_after;
+        outcome = TLA.Outcome.create_Done(function (_pat_let16_0) {
   return function (_4_dt__update__tmp_h1) {
-    return function (_pat_let16_0) {
+    return function (_pat_let17_0) {
       return function (_5_dt__update_hasking_h0) {
         return Model.State.create_State((_4_dt__update__tmp_h1).dtor_content, (_4_dt__update__tmp_h1).dtor_status, (_4_dt__update__tmp_h1).dtor_hash, (_4_dt__update__tmp_h1).dtor_examined, (_4_dt__update__tmp_h1).dtor_running, (_4_dt__update__tmp_h1).dtor_phase, (_4_dt__update__tmp_h1).dtor_entry, _5_dt__update_hasking_h0);
-      }(_pat_let16_0);
+      }(_pat_let17_0);
     }((_dafny.ZERO).isLessThan(((_pat_let_tv0).dtor_value).dtor_openQuestions));
-  }(_pat_let15_0);
+  }(_pat_let16_0);
+}(pre));
+        return outcome;
+      }
+      let _pat_let_tv1 = consts;
+      let _pat_let_tv2 = pre;
+      let _pat_let_tv3 = consts;
+      let _pat_let_tv4 = pre;
+      let _pat_let_tv5 = consts;
+      let _pat_let_tv6 = pre;
+      let _pat_let_tv7 = _3_after;
+      outcome = TLA.Outcome.create_Done(function (_pat_let18_0) {
+  return function (_6_dt__update__tmp_h2) {
+    return function (_pat_let19_0) {
+      return function (_7_dt__update_hrunning_h0) {
+        return function (_pat_let20_0) {
+          return function (_8_dt__update_hexamined_h0) {
+            return function (_pat_let21_0) {
+              return function (_9_dt__update_hhash_h0) {
+                return function (_pat_let22_0) {
+                  return function (_10_dt__update_hasking_h1) {
+                    return Model.State.create_State((_6_dt__update__tmp_h2).dtor_content, (_6_dt__update__tmp_h2).dtor_status, _9_dt__update_hhash_h0, _8_dt__update_hexamined_h0, _7_dt__update_hrunning_h0, (_6_dt__update__tmp_h2).dtor_phase, (_6_dt__update__tmp_h2).dtor_entry, _10_dt__update_hasking_h1);
+                  }(_pat_let22_0);
+                }((_dafny.ZERO).isLessThan(((_pat_let_tv7).dtor_value).dtor_openQuestions));
+              }(_pat_let21_0);
+            }(PhaseGates.__default.Lapsed(_pat_let_tv5, (_pat_let_tv6).dtor_hash));
+          }(_pat_let20_0);
+        }(PhaseGates.__default.Lapsed(_pat_let_tv3, (_pat_let_tv4).dtor_examined));
+      }(_pat_let19_0);
+    }(PhaseGates.__default.Lapsed(_pat_let_tv1, (_pat_let_tv2).dtor_running));
+  }(_pat_let18_0);
 }(pre));
       return outcome;
       return outcome;
     }
+    static Lapsed(consts, m) {
+      let _0_none = _dafny.Map.Empty.slice().updateUnsafe(_dafny.Seq.UnicodeFromString("tla"),(consts).dtor_None).updateUnsafe(_dafny.Seq.UnicodeFromString("dfy"),(consts).dtor_None);
+      let _1_before = _dafny.Map.Empty.slice().updateUnsafe(_dafny.Seq.UnicodeFromString("tla"),(consts).dtor_Outdated).updateUnsafe(_dafny.Seq.UnicodeFromString("dfy"),(consts).dtor_None);
+      if (((m).get(_dafny.Seq.UnicodeFromString("tla"))).equals(_0_none)) {
+        return m;
+      } else {
+        return (m).update(_dafny.Seq.UnicodeFromString("tla"), _1_before);
+      }
+    };
     static StartCheck(consts, pre, c) {
       let outcome = TLA.Outcome.Default();
       let _out0;
@@ -2756,14 +2812,14 @@ let PhaseGates = (function() {
       let _pat_let_tv2 = consts;
       let _pat_let_tv3 = pre;
       let _pat_let_tv4 = c;
-      outcome = TLA.Outcome.create_Done(function (_pat_let17_0) {
+      outcome = TLA.Outcome.create_Done(function (_pat_let23_0) {
   return function (_0_dt__update__tmp_h0) {
-    return function (_pat_let18_0) {
+    return function (_pat_let24_0) {
       return function (_1_dt__update_hrunning_h0) {
         return Model.State.create_State((_0_dt__update__tmp_h0).dtor_content, (_0_dt__update__tmp_h0).dtor_status, (_0_dt__update__tmp_h0).dtor_hash, (_0_dt__update__tmp_h0).dtor_examined, _1_dt__update_hrunning_h0, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry, (_0_dt__update__tmp_h0).dtor_asking);
-      }(_pat_let18_0);
+      }(_pat_let24_0);
     }(((_pat_let_tv0).dtor_running).update(_pat_let_tv1, PhaseGates.__default.Snap(_pat_let_tv2, _pat_let_tv3, _pat_let_tv4)));
-  }(_pat_let17_0);
+  }(_pat_let23_0);
 }(pre));
       return outcome;
       return outcome;
@@ -2781,21 +2837,21 @@ let PhaseGates = (function() {
     }
     static StartBuildStep(consts, pre) {
       let outcome = TLA.Outcome.Default();
-      if (!(PhaseGates.__default.Idle(consts, pre, _dafny.Seq.UnicodeFromString("build")))) {
+      if ((!(PhaseGates.__default.Idle(consts, pre, _dafny.Seq.UnicodeFromString("build")))) || ((Gates.__default.StartBuild(PhaseGates.__default.Abs(consts, pre), true)).is_None)) {
         outcome = TLA.Outcome.create_Refused();
         return outcome;
       }
       let _pat_let_tv0 = pre;
       let _pat_let_tv1 = consts;
       let _pat_let_tv2 = pre;
-      outcome = TLA.Outcome.create_Done(function (_pat_let19_0) {
+      outcome = TLA.Outcome.create_Done(function (_pat_let25_0) {
   return function (_0_dt__update__tmp_h0) {
-    return function (_pat_let20_0) {
+    return function (_pat_let26_0) {
       return function (_1_dt__update_hrunning_h0) {
         return Model.State.create_State((_0_dt__update__tmp_h0).dtor_content, (_0_dt__update__tmp_h0).dtor_status, (_0_dt__update__tmp_h0).dtor_hash, (_0_dt__update__tmp_h0).dtor_examined, _1_dt__update_hrunning_h0, (_0_dt__update__tmp_h0).dtor_phase, (_0_dt__update__tmp_h0).dtor_entry, (_0_dt__update__tmp_h0).dtor_asking);
-      }(_pat_let20_0);
+      }(_pat_let26_0);
     }(((_pat_let_tv0).dtor_running).update(_dafny.Seq.UnicodeFromString("build"), PhaseGates.__default.Snap(_pat_let_tv1, _pat_let_tv2, _dafny.Seq.UnicodeFromString("build"))));
-  }(_pat_let19_0);
+  }(_pat_let25_0);
 }(pre));
       return outcome;
       return outcome;
@@ -2828,7 +2884,7 @@ let PhaseGates = (function() {
       let _0_snapshot;
       _0_snapshot = ((pre).dtor_running).get(c);
       let _1_after;
-      _1_after = Gates.__default.Finish(PhaseGates.__default.Abs(consts, pre), PhaseGates.__default.CheckOf(c), PhaseGates.__default.StatusOf(v), PhaseGates.__default.HashOf(consts, _0_snapshot));
+      _1_after = Gates.__default.Finish(PhaseGates.__default.Abs(consts, pre), PhaseGates.__default.CheckOf(c), PhaseGates.__default.StatusOf(v), PhaseGates.__default.HashOf(consts, _0_snapshot, c));
       let _2_moved;
       _2_moved = !_dafny.areEqual((_1_after).dtor_phase, PhaseGates.__default.PhaseOf((pre).dtor_phase));
       let _3_none;
@@ -2850,23 +2906,36 @@ let PhaseGates = (function() {
         outcome = TLA.Outcome.create_Refused();
         return outcome;
       }
-      let _0_post;
       let _out0;
       _out0 = PhaseGates.__default.EnterStep(consts, pre, p);
-      _0_post = _out0;
-      outcome = TLA.Outcome.create_Done(_0_post);
-      return outcome;
+      outcome = _out0;
       return outcome;
     }
     static EnterStep(consts, pre, p) {
-      let post = Model.State.Default();
+      let outcome = TLA.Outcome.Default();
       let _0_after;
-      _0_after = (Gates.__default.Enter(PhaseGates.__default.Abs(consts, pre), PhaseGates.__default.PhaseOf(p), true)).dtor_value;
-      let _1_dt__update__tmp_h0 = pre;
-      let _2_dt__update_hentry_h0 = ((_dafny.areEqual((_0_after).dtor_overrides, _dafny.Seq.of())) ? (_dafny.Seq.UnicodeFromString("open")) : (_dafny.Seq.UnicodeFromString("forced")));
-      let _3_dt__update_hphase_h0 = PhaseGates.__default.PhaseName((_0_after).dtor_phase);
-      post = Model.State.create_State((_1_dt__update__tmp_h0).dtor_content, (_1_dt__update__tmp_h0).dtor_status, (_1_dt__update__tmp_h0).dtor_hash, (_1_dt__update__tmp_h0).dtor_examined, (_1_dt__update__tmp_h0).dtor_running, _3_dt__update_hphase_h0, _2_dt__update_hentry_h0, (_1_dt__update__tmp_h0).dtor_asking);
-      return post;
+      _0_after = Gates.__default.Enter(PhaseGates.__default.Abs(consts, pre), PhaseGates.__default.PhaseOf(p), true);
+      if ((_0_after).is_None) {
+        outcome = TLA.Outcome.create_Refused();
+        return outcome;
+      }
+      let _pat_let_tv0 = _0_after;
+      let _pat_let_tv1 = _0_after;
+      outcome = TLA.Outcome.create_Done(function (_pat_let27_0) {
+  return function (_1_dt__update__tmp_h0) {
+    return function (_pat_let28_0) {
+      return function (_2_dt__update_hentry_h0) {
+        return function (_pat_let29_0) {
+          return function (_3_dt__update_hphase_h0) {
+            return Model.State.create_State((_1_dt__update__tmp_h0).dtor_content, (_1_dt__update__tmp_h0).dtor_status, (_1_dt__update__tmp_h0).dtor_hash, (_1_dt__update__tmp_h0).dtor_examined, (_1_dt__update__tmp_h0).dtor_running, _3_dt__update_hphase_h0, _2_dt__update_hentry_h0, (_1_dt__update__tmp_h0).dtor_asking);
+          }(_pat_let29_0);
+        }(PhaseGates.__default.PhaseName(((_pat_let_tv1).dtor_value).dtor_phase));
+      }(_pat_let28_0);
+    }(((_dafny.areEqual(((_pat_let_tv0).dtor_value).dtor_overrides, _dafny.Seq.of())) ? (_dafny.Seq.UnicodeFromString("open")) : (_dafny.Seq.UnicodeFromString("forced"))));
+  }(_pat_let27_0);
+}(pre));
+      return outcome;
+      return outcome;
     }
     static Validate(consts, pre) {
       let outcome = TLA.Outcome.Default();
@@ -2884,18 +2953,18 @@ let PhaseGates = (function() {
         return outcome;
       }
       let _pat_let_tv0 = _0_after;
-      outcome = TLA.Outcome.create_Done(function (_pat_let21_0) {
+      outcome = TLA.Outcome.create_Done(function (_pat_let30_0) {
   return function (_1_dt__update__tmp_h0) {
-    return function (_pat_let22_0) {
+    return function (_pat_let31_0) {
       return function (_2_dt__update_hentry_h0) {
-        return function (_pat_let23_0) {
+        return function (_pat_let32_0) {
           return function (_3_dt__update_hphase_h0) {
             return Model.State.create_State((_1_dt__update__tmp_h0).dtor_content, (_1_dt__update__tmp_h0).dtor_status, (_1_dt__update__tmp_h0).dtor_hash, (_1_dt__update__tmp_h0).dtor_examined, (_1_dt__update__tmp_h0).dtor_running, _3_dt__update_hphase_h0, _2_dt__update_hentry_h0, (_1_dt__update__tmp_h0).dtor_asking);
-          }(_pat_let23_0);
+          }(_pat_let32_0);
         }(PhaseGates.__default.PhaseName(((_pat_let_tv0).dtor_value).dtor_phase));
-      }(_pat_let22_0);
+      }(_pat_let31_0);
     }(_dafny.Seq.UnicodeFromString("open"));
-  }(_pat_let21_0);
+  }(_pat_let30_0);
 }(pre));
       return outcome;
       return outcome;

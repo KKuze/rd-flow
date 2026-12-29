@@ -3,9 +3,9 @@
 // The committed manifests *claim* that checks passed; this script proves the
 // claims still hold from a clean checkout:
 //
-//   - a passing result is recorded → its inputs must be unchanged since that
-//                                    run (editing or deleting a spec without
-//                                    re-checking it is a failure)
+//   - a passing result is recorded → its inputs, rd-flow and the tools must be
+//                                    unchanged since that run (changing one
+//                                    without re-checking is a failure)
 //   - spec closed (phase validate) → `validate` must still pass, judged on the
 //                                    committed results, before any re-run
 //                                    refreshes them. A spec that was closed
@@ -114,7 +114,7 @@ function verifySpec(root, name) {
     // A stale build is caught by the rebuild below.
     if (check === 'dafny_build' || !f.passing) continue;
     step(`recorded ${check} result is current`, !f.stale,
-      f.stale ? `recorded as '${f.status}', but its inputs changed since — re-run the check and commit the result` : f.status);
+      f.stale ? `recorded as '${f.status}', but it is stale (${f.why}) — re-run the check and commit the result` : f.status);
   }
   if (committed?.current_phase === 'validate') {
     attempt('validate', () => {

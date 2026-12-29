@@ -31,7 +31,7 @@ const TIMEOUT = {
 };
 const FORCE_GATE = {
   type: 'boolean',
-  description: 'Override a closed gate (recorded in manifest.overrides). Only when the user explicitly asked for it.',
+  description: 'Override a gate that a check keeps closed (recorded in manifest.overrides); an open question cannot be overridden. Only when the user explicitly asked for it.',
 };
 const QUESTION_ID = { type: 'string', pattern: '^Q[1-9][0-9]*$', description: 'Question id, e.g. Q1.' };
 const TOOL = { type: 'string', enum: ['all', 'tla', 'dafny'], description: 'Default: all.' };
@@ -86,7 +86,7 @@ export const TOOLS = {
     run: (root) => ({ specs: workflow.specs(root) }),
   },
   question_add: {
-    description: 'Record a question about a requirement that can be read in more than one way, instead of picking a reading. Gates from dafny-refine on stay closed until it is settled. Then show it to the user and wait.',
+    description: 'Record a question about a requirement that can be read in more than one way, instead of picking a reading. Gates from dafny-refine on stay closed until it is settled, also with `force`. Then show it to the user and wait.',
     input: object(
       {
         name: NAME,
@@ -107,7 +107,7 @@ export const TOOLS = {
     run: (root, { name }) => questions.list(root, name),
   },
   question_answer: {
-    description: 'Record the answer the user gave to a question. Never answer on their behalf: a guess recorded here opens the gates.',
+    description: 'Record the answer the user gave to a question. Never answer on their behalf: a guess recorded here lets the work go on. Earlier TLA+ results become stale: update the model if the answer changes it, and run tla_check again.',
     input: object(
       {
         name: NAME,
@@ -171,7 +171,7 @@ export const TOOLS = {
     run: (root, { name, force }) => impl.scaffold(root, name, { force }),
   },
   validate_run: {
-    description: 'Check that every artefact exists, both checks are passing and fresh, every question is answered and its answer cited in requirements.md, mapping.md resolves and covers every contract operation, and neither the spec nor the mapped code has changed since the spec was last closed; write validation-report.md. Closes the spec only when `blockers` is empty.',
+    description: 'Check that every artefact exists and is filled in, both checks are passing and fresh, every question is answered and its answer cited in requirements.md, mapping.md resolves and covers every contract operation, and neither the spec nor the mapped code has changed since the spec was last closed; write validation-report.md. Closes the spec only when `blockers` is empty.',
     input: object(
       {
         name: NAME,

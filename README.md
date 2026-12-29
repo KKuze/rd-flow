@@ -222,10 +222,27 @@ In `.formal/specs/account/implementation/mapping.md`, replace each
 `(file:lineno)` to say which code belongs to which part of the specification:
 
 ```
-| `tla/model.tla::Inv`         | src/account.js   |       |
-| `dafny/spec.dfy::Start`      | src/account.js:1 |       |
-| `dafny/spec.dfy::Deposit`    | src/account.js:3 |       |
-| `dafny/spec.dfy::Withdraw`   | src/account.js:8 |       |
+| `tla/model.tla::Inv`         | src/account.js::deposit     |       |
+| `dafny/spec.dfy::Start`      | src/account.js::openAccount |       |
+| `dafny/spec.dfy::Deposit`    | src/account.js::deposit     |       |
+| `dafny/spec.dfy::Withdraw`   | src/account.js::withdraw    |       |
+```
+
+A line works too, as in `src/account.js:3`.
+
+`validate` also wants the purpose, the requirements and the plan in words, with
+no template line left. Short is fine:
+
+```bash
+cd .formal/specs/account
+echo "Keep an account from being overdrawn or going over its limit." > brief.md
+cat > requirements.md <<'EOF'
+- F1. A deposit adds to the balance, a withdrawal takes from it.
+- F2. An operation that would break INV1 is refused.
+- INV1. The balance stays between 0 and the limit.
+EOF
+echo "src/account.js has one function per operation, with a test for each rule." > implementation/plan.md
+cd -
 ```
 
 ```console
@@ -248,7 +265,7 @@ $ rd-flow validate account
 | ------- | ------- |
 | The balance stays between 0 and `Limit` | By TLA+, in every state the model can reach with `Limit = 5`. Not proved for other limits. |
 | Each Dafny method does what the model says | Proved for every `Limit`, every amount and every balance between 0 and `Limit`: it does the operation when the model allows it, and refuses only when it does not. |
-| The mapping is complete and nothing changed since | Every operation has a row pointing at an existing file, and the files are the ones you confirmed. |
+| The mapping is complete and nothing changed since | Every operation has a row pointing at an existing place in the code, and the files are the ones you confirmed. Whether the row is true is for you to judge. |
 
 Not checked:
 
@@ -282,6 +299,8 @@ $ rd-flow question answer account Q1 --text "The second cancel is refused" --by 
 [rd-flow] Q1 answered
 ```
 
+The model was checked before that was known, so its TLA+ result no longer counts.
+Change the model if the answer calls for it, and run `tla check` again.
 `validate` then makes sure that `requirements.md` cites `Q1`. The installed
 skills tell an agent to look for such questions, show them to you and wait.
 rd-flow cannot notice a question that nobody asked, and it cannot tell whether
@@ -298,9 +317,10 @@ rd-flow help                # everything else
 ```
 
 - A step opens only when the checks before it have passed and no question is
-  open. Editing a checked
-  file makes its result out of date until you run the check again.
-- `--force` skips that rule for one command and records that you did.
+  open. A result is out of date once a checked file, rd-flow or one of the tools
+  changes, or a question is answered, until you run the check again.
+- `--force` skips a check for one command and records that you did. It does not
+  skip an open question.
 - Checks and `validate` exit with 1 unless they succeed, so they work in CI. A
   missing tool counts as `skipped`, which is not a success.
 
@@ -339,6 +359,16 @@ rd-flow tools install --tool tla --force
 `init --force` replaces the copied files in `.formal/settings/` and
 `.claude/skills/`. If you edited them, commit first so that you can bring your
 changes back. Your specifications are not touched.
+
+Results from before the update no longer count if the update changed how rd-flow
+checks. `rd-flow status` shows which. Run the checks again, and close the
+specification again; it may ask for things earlier versions did not:
+
+```bash
+rd-flow tla check <name>
+rd-flow dafny verify <name>
+rd-flow validate <name>
+```
 
 **If a specification has a `dafny/spec.dfy` without `TLA.Done` and
 `TLA.Refused`**, its earlier proof no longer counts: the contract now comes from

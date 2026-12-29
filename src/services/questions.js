@@ -2,8 +2,10 @@
 //
 // Where the request can be read in more than one way, the author records a
 // question instead of picking a reading. An open question closes every gate
-// from `dafny-refine` on (integrity.js) and blocks validation; the TLA+
-// phases stay open, because modelling is a good way to find more questions.
+// from `dafny-refine` on (integrity.js), also for --force, and blocks
+// validation; the TLA+ phases stay open, because modelling is a good way to
+// find more questions. An answer makes earlier TLA+ results stale; withdrawing
+// does not, since nothing was decided.
 //
 // Every question needs an example: a concrete sequence of operations whose
 // outcome depends on the answer. The person asked can judge an example

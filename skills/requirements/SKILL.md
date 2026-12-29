@@ -8,7 +8,7 @@ description: Drive the requirements phase of an rd-flow spec. Use after `discove
 ## When to invoke
 
 - `manifest.yaml.current_phase` is `discovery` or `requirements`.
-- `requirements.md` contains unresolved `(fill in)` markers.
+- `requirements.md` or `brief.md` still has lines from the template.
 
 ## Steps
 
@@ -19,6 +19,8 @@ description: Drive the requirements phase of an rd-flow spec. Use after `discove
    - candidate invariants (safety),
    - candidate liveness properties,
    - acceptance criteria.
+   Fill in `brief.md` as well. Delete template lines that do not apply:
+   `rd-flow validate` blocks on every one that is left.
 4. Go through "Finding the questions" in the rule file and record each one:
    ```
    rd-flow question add <name> --ask "..." --example "..." \

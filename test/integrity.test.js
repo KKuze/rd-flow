@@ -12,7 +12,7 @@ import * as workflow from '../src/services/workflow.js';
 import * as tla from '../src/services/tla.js';
 import * as dafny from '../src/services/dafny.js';
 import * as impl from '../src/services/implementation.js';
-import { readManifest } from '../src/services/status.js';
+import { readManifest, updateManifest } from '../src/services/status.js';
 import { specPaths } from '../src/services/paths.js';
 import { TLC_PASS, fakeTlc, installFakeTools, writeCounterModel } from './helpers/fake-tools.js';
 
@@ -123,7 +123,7 @@ test('an unprovable shortcut in any of the Dafny files fails verification', () =
   const p = specPaths(root, SPEC);
   tla.runCheck(root, SPEC);
   dafny.scaffold(root, SPEC);
-  fs.writeFileSync(path.join(p.dafny.dir, 'lemmas.dfy'), 'module L {\n  lemma {:axiom} Trust() ensures false\n}\n');
+  fs.writeFileSync(path.join(p.dafny.dir, 'lemmas.dfy'), 'module L {\n  lemma {:axiom} Trust() ensures false {}\n}\n');
   const r = dafny.runVerify(root, SPEC);
   assert.equal(r.status, 'failed');
   assert.match(r.summary, /lemmas\.dfy:2: attribute \{:axiom\}/);
@@ -136,6 +136,40 @@ test('a model no contract can be derived from stops the scaffold and the check',
   tla.runCheck(root, SPEC);
   assert.throws(() => dafny.scaffold(root, SPEC), /cannot derive a contract: .*SPECIFICATION/);
   assert.equal(fs.existsSync(p.dafny.spec), false);
+});
+
+test('a result counts only for the rd-flow and the tools that gave it', () => {
+  const p = specPaths(root, SPEC);
+  const log = path.join(root, '.formal', 'tools', 'install-log.json');
+  const install = (tla, dafnyVersion) => {
+    fs.mkdirSync(path.dirname(log), { recursive: true });
+    fs.writeFileSync(log, JSON.stringify({ tools: { tla: { version: '1.0', sha256: tla.repeat(64) }, dafny: { version: dafnyVersion } } }));
+  };
+  const why = () => { const c = workflow.status(root, SPEC).checks; return [c.tla.why, c.dafny.why, c.dafny_build.why]; };
+  const ok = [undefined, undefined, undefined];
+
+  install('a', '4.0');
+  tla.runCheck(root, SPEC);
+  dafny.scaffold(root, SPEC);
+  assert.equal(dafny.runVerify(root, SPEC).status, 'verified');
+  assert.equal(dafny.runBuild(root, SPEC, { target: 'py' }).status, 'built');
+  assert.deepEqual(why(), ok);
+  install('b', '4.0'); // the same version, rebuilt upstream
+  assert.deepEqual(why(), ['the TLA+ tools changed since it ran', 'the TLA+ tools changed since it ran', undefined]);
+  assert.match(workflow.gate(root, SPEC).unmet.join(), /tla result is stale \(the TLA\+ tools changed/);
+  install('a', '4.1');
+  assert.deepEqual(why(), [undefined, 'Dafny changed since it ran', 'Dafny changed since it ran']);
+  // Not installed here, so there is nothing to compare with.
+  fs.rmSync(log);
+  assert.deepEqual(why(), ok);
+
+  const manifest = fs.readFileSync(p.manifestYaml, 'utf8');
+  updateManifest(root, SPEC, (m) => { m.checks.tla.tools.rd_flow = m.checks.tla.inputs_hash; });
+  assert.equal(why()[0], 'rd-flow changed since it ran');
+  assert.throws(() => impl.scaffold(root, SPEC), /tla result is stale \(rd-flow changed/);
+  fs.writeFileSync(p.manifestYaml, manifest);
+  updateManifest(root, SPEC, (m) => { delete m.checks.dafny.tools; });
+  assert.match(why()[1], /before rd-flow recorded the tools/);
 });
 
 test('--force passes a closed gate and records the override', () => {

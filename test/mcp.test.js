@@ -11,7 +11,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { resolveProjectRoot } from '../src/mcp/server.js';
 import { specPaths } from '../src/services/paths.js';
-import { fakeDafny, fakeSany, fakeTlc, writeCounterModel } from './helpers/fake-tools.js';
+import { fakeDafny, fakeSany, fakeTlc, fillIn, writeCounterModel } from './helpers/fake-tools.js';
 
 const BIN = fileURLToPath(new URL('../bin/rd-flow.js', import.meta.url));
 const name = 'demo';
@@ -98,6 +98,7 @@ test('a spec can be driven from init to validated', async () => {
   const mapping = path.join(root, '.formal/specs', name, 'implementation/mapping.md');
   fs.writeFileSync(path.join(root, 'impl.js'), '// code\n');
   fs.writeFileSync(mapping, '| Spec | Code |\n| --- | --- |\n' + ['Start', 'Step', 'Reset'].map((op) => `| \`dafny/spec.dfy::${op}\` | \`impl.js:1\` |\n`).join(''));
+  fillIn(specPaths(root, name));
   assert.equal((await ok('validate_run', { name })).ok, true);
   assert.equal((await ok('workflow_status', { name })).manifest.current_phase, 'validate');
 

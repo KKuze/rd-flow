@@ -25,7 +25,7 @@ import { readManifest, updateManifest } from './status.js';
 import { resolveTool } from './tools.js';
 import { redactPaths, runProcess } from './runner.js';
 import { timeoutMs } from './config.js';
-import { autoAdvance, enforceGate, freshness, inputsHash, recordOverride } from './integrity.js';
+import { autoAdvance, enforceGate, freshness, inputsHash, origin, recordOverride } from './integrity.js';
 import { authorProblems, compareContract, deriveContract, implementationModule, writeContract } from './contract.js';
 
 // Targets accepted by `dafny build -t:<target>`. Kept explicit so the CLI
@@ -83,7 +83,7 @@ export function runVerify(projectRoot, name, { timeout } = {}) {
     throw new Error(`Dafny spec not scaffolded — run \`rd-flow dafny scaffold ${name}\``);
   }
 
-  const { verdict, run, hash } = verifyAgainstModel(projectRoot, name, p, requireManifest(projectRoot, name), timeoutMs(projectRoot, 'dafny_verify', timeout));
+  const { verdict, run, from } = verifyAgainstModel(projectRoot, name, p, requireManifest(projectRoot, name), timeoutMs(projectRoot, 'dafny_verify', timeout));
   const stamp = new Date().toISOString();
 
   writeFileSafe(
@@ -100,7 +100,7 @@ export function runVerify(projectRoot, name, { timeout } = {}) {
       summary: verdict.summary,
       exit_code: run.exitCode,
       duration_ms: run.durationMs,
-      inputs_hash: hash,
+      ...from,
     };
     if (verdict.status === 'verified') {
       // Build is optional but recommended; we park the spec there — but only
@@ -118,20 +118,20 @@ export function runVerify(projectRoot, name, { timeout } = {}) {
 
 const NOT_RUN = { kind: 'exited', exitCode: null, stdout: '', stderr: '', durationMs: 0 };
 
-// → { verdict, run, hash }; the first step that does not succeed decides.
+// → { verdict, run, from }; the first step that does not succeed decides.
 function verifyAgainstModel(projectRoot, name, p, manifest, limit) {
   const deadline = Date.now() + limit;
   const started = Date.now();
   // spawnSync takes 0 as "no limit".
   const timeLeft = () => Math.max(1, deadline - Date.now());
   const result = (verdict, run = NOT_RUN) => ({
-    verdict, run: { ...run, durationMs: Date.now() - started }, hash: inputs ?? inputsHash(projectRoot, name, 'dafny'),
+    verdict, run: { ...run, durationMs: Date.now() - started }, from: from ?? origin(projectRoot, name, 'dafny'),
   });
-  let inputs = null;
+  let from = null;
 
   const { tla } = freshness(projectRoot, name, manifest);
   if (!tla.passing || tla.stale) {
-    return result({ status: 'error', summary: `the contract comes from the TLA+ model, whose check is ${tla.stale ? 'stale' : `'${tla.status}'`} — run \`rd-flow tla check ${name}\` first` });
+    return result({ status: 'error', summary: `the contract comes from the TLA+ model, whose check is ${tla.stale ? `stale (${tla.why})` : `'${tla.status}'`} — run \`rd-flow tla check ${name}\` first` });
   }
   const model = inputsHash(projectRoot, name, 'tla');
   const derived = deriveContract(projectRoot, p, { timeoutMs: timeLeft() });
@@ -139,7 +139,7 @@ function verifyAgainstModel(projectRoot, name, p, manifest, limit) {
   writeContract(p, name, derived.translation);
 
   // Hash *before* checking so an edit during a long run can't be credited.
-  inputs = inputsHash(projectRoot, name, 'dafny');
+  from = origin(projectRoot, name, 'dafny');
   if (inputsHash(projectRoot, name, 'tla') !== model) return result({ status: 'error', summary: 'the TLA+ model changed while the contract was derived from it — run again' });
   const problems = authorProblems(p);
   if (problems.length) {
@@ -177,7 +177,7 @@ export function runBuild(projectRoot, name, { target, timeout, force = false } =
   if (fs.existsSync(outDir)) fs.rmSync(outDir, { recursive: true, force: true });
   ensureDir(outDir);
 
-  const hash = inputsHash(projectRoot, name, 'dafny_build');
+  const from = origin(projectRoot, name, 'dafny_build');
   const dafny = resolveTool(projectRoot, 'dafny');
   // `--output` controls where dafny places the emitted artefacts. We point
   // it at our per-target subdir so re-running for a different target does
@@ -205,7 +205,7 @@ export function runBuild(projectRoot, name, { target, timeout, force = false } =
       target,
       exit_code: run.exitCode,
       duration_ms: run.durationMs,
-      inputs_hash: hash,
+      ...from,
     };
     if (verdict.status === 'built') {
       // A forced build (closed gate) must not carry the spec into implement.

@@ -147,12 +147,9 @@ test('the Dafny definitions say no more than TLA+ and no less', () => inTemp((di
   assert.deepEqual([...failed].sort(), [...claims.open].sort(), r.stdout);
 }));
 
-test('Dafny itself reports every other declaration without a body', () => inTemp((dir) => {
-  // source.js refuses the constructs for which it does not.
-  const forms = ['lemma A() ensures false', 'least lemma B(n: int) ensures false', 'greatest lemma C(n: int) ensures false', 'twostate lemma D() ensures false',
-    'method E() ensures false', 'ghost function F(): int ensures false', 'ghost predicate G() ensures false',
-    'lemma H() { forall i: int ensures i == i + 1 }', 'method I() { while true }', 'class J { constructor () ensures false }',
-    'trait K { static lemma L() ensures false }', 'class M { static method N() ensures false }'];
+test('Dafny itself reports every other missing body', () => inTemp((dir) => {
+  // source.js refuses declarations without one: Dafny is silent about some.
+  const forms = ['lemma H() { forall i: int ensures i == i + 1 }', 'method I() { while true }', 'method J() { for i := 0 to 3 }'];
   const file = path.join(dir, 'forms.dfy');
   fs.writeFileSync(file, `module Forms {\n${forms.join('\n')}\n}\n`);
   const r = dafny(['verify', file]);

@@ -15,7 +15,7 @@ const PROGRESS_INTERVAL_MS = 5_000;
 
 const INSTRUCTIONS = `rd-flow drives a spec through TLA+ -> check -> Dafny -> prove -> implement -> validate.
 Start with workflow_status and follow each spec's next_action. Messages name CLI commands; use the matching tool instead (\`rd-flow tla check x\` is tla_check, \`rd-flow impl scaffold x\` is implementation_scaffold).
-Editing a checked file makes its result stale, so re-run the check. When a gate is closed, fix the check rather than using force.`;
+Editing a checked file, updating the tools or answering a question makes a result stale, so re-run the check. When a gate is closed, fix the check rather than using force.`;
 
 export function createServer(projectRoot) {
   const { version } = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));

@@ -21,6 +21,7 @@ import { exists, readFile, writeFileSafe } from '../utils/fs.js';
 import { readManifest, updateManifest } from './status.js';
 import { freshness, openQuestions, PASSING } from './integrity.js';
 import { changedSinceClosed, closingHashes, readMapping } from './mapping.js';
+import { placeholderProblems } from './placeholders.js';
 
 export function runValidate(projectRoot, name, { advance = true, acceptCode = false } = {}) {
   if (acceptCode && !advance) {
@@ -34,6 +35,7 @@ export function runValidate(projectRoot, name, { advance = true, acceptCode = fa
 
   const findings = [];
   findings.push(...checkArtefacts(p));
+  findings.push(...checkFilledIn(p));
   findings.push(...checkGates(projectRoot, manifest));
   findings.push(...checkQuestions(p, manifest));
   const { rows, problems } = readMapping(projectRoot, name);
@@ -96,9 +98,19 @@ function checkArtefacts(p) {
     .map(([label]) => blocker(`missing artefact: ${label}`));
 }
 
+// A document nobody wrote is as good as missing. See placeholders.js for what
+// this can tell.
+function checkFilledIn(p) {
+  return [
+    ['brief.md', p.brief],
+    ['requirements.md', p.requirements],
+    ['implementation/plan.md', p.implementation.plan],
+  ].filter(([, file]) => exists(file)).flatMap(([name, file]) => placeholderProblems(file, name).map(blocker));
+}
+
 // The mechanical gates, evaluated against integrity.freshness(): a check
-// counts only if its verdict is passing *and* its recorded input hash still
-// matches the files on disk. `skipped` / `error` / `timeout` never count —
+// counts only if its verdict is passing *and* its inputs and the tools that
+// gave it are still the same. `skipped` / `error` / `timeout` never count —
 // per docs/workflow.md they mean "phase incomplete".
 function checkGates(projectRoot, m) {
   const out = [];
@@ -112,7 +124,7 @@ function checkGates(projectRoot, m) {
     if (!f.passing) {
       out.push(blocker(`${label} is '${f.status}' (expected '${PASSING[key]}') — run \`${command}\``));
     } else if (f.stale) {
-      out.push(blocker(`${label} is stale (inputs changed since it ran) — re-run \`${command}\``));
+      out.push(blocker(`${label} is stale (${f.why}) — re-run \`${command}\``));
     }
   }
 
@@ -123,7 +135,7 @@ function checkGates(projectRoot, m) {
   if (['failed', 'error', 'timeout'].includes(build.status)) {
     out.push(blocker(`Dafny build ${build.status} for target '${target}' — fix or re-run without building`));
   } else if (build.passing && build.stale) {
-    out.push(note(`Dafny build output for '${target}' is stale (the Dafny files changed since build)`));
+    out.push(note(`Dafny build output for '${target}' is stale (${build.why})`));
   } else if (!build.passing) {
     out.push(note('Dafny build not run (optional phase)'));
   }

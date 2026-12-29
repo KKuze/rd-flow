@@ -18,15 +18,19 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
    on `manifest.yaml.blockers`.
 3. Read the report. For each blocker:
    - *unfilled or broken mapping row* — fix `mapping.md` so it cites a
-     real `file:line` and a real spec symbol,
+     real `file:line` or `file::symbol` and a real spec symbol. Point at the code
+     that realises the row, not at any line that satisfies the check,
+   - *unfilled lines*, *says nothing beyond its template* — write the document
+     with the user, or delete lines that do not apply,
    - *gate not green* — re-run `rd-flow tla check <name>` or
      `rd-flow dafny verify <name>`,
    - *waiting for an answer* — show the question to the user; do not answer
      or withdraw it yourself to clear the blocker,
    - *does not cite Q…* — write the answer into `requirements.md` with its
      id, and check that model and code follow it,
-   - *check is stale* — the artefact changed after it was checked
-     (input hash mismatch); re-run that check,
+   - *check is stale* — the reason is in the message: the artefact or the tools
+     changed, or a question was answered after it ran. Re-run that check; after
+     an answer, first make the model follow it,
    - *changed / mapped / no longer mapped since the spec was closed* — re-read
      the changed file against each row it affects, for a changed
      specification all rows. Only if every row still holds, run
@@ -41,11 +45,14 @@ description: Close the loop on an rd-flow spec by confirming every requirement m
 - `rd-flow validate <name>` exits 1 when blocked, so it works as a CI step.
 - `--no-advance` runs the same checks without touching `current_phase`,
   which is useful for a mid-implementation progress read.
+
 ## Gates and `--force`
 
 rd-flow refuses to move a spec forward while a required check is not
-passing or is **stale** (its input files changed after the last run), or
-while a question about the requirements is open.
+passing or is **stale** (its input files, rd-flow or the tools changed after
+the last run, or a question was answered since), or while a question about the
+requirements is open. `--force` does not pass an open question; only an answer
+from the user, or withdrawing the question, does.
 Never pass `--force` on your own initiative: ask the user first, and only
 after explaining which gate is closed. Overrides are recorded in
 `manifest.overrides`.
